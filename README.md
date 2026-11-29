@@ -207,12 +207,16 @@ names.
 
 ## Numbered internal builds
 
-There are 56 numbered packages in the current sequence, builds 002 through 057. Build 001 is not present in the
+There are 60 numbered packages in the current sequence, builds 002 through 061. Build 001 is not present in the
 builds folder. Hardware status is marked as **tested**, **not tested**, or **not recorded**; missing notes are not
 treated as evidence of a hardware test.
 
 | Build | Summary | FM-1 hardware status |
 | --- | --- | --- |
+| 061 | Continuous recording across four instrument layers, with a fixed 16-second loop. | User says "Good"; detailed hardware results not recorded |
+| 060 | Adds layer selection, timer, removal, song conversion, and main-screen help. | User reported a second-layer problem; superseded by 061 |
+| 059 | Intermediate layer and song-conversion build. | Not tested; superseded by 060 |
+| 058 | Adds hold-REC overdubbing. | Not tested; superseded by 060 |
 | 057 | Adds a Playback note waterfall and larger text; improves CS-50 modulation and CS-80 filter response. | User reports it works good |
 | 056 | Uses the revised Van Cleef startup portrait, larger fitted warning text, and a two-second warning. | Tested; user reports hardware passed |
 | 055 | Adds a one-second orange startup warning with portrait while the startup chime continues. | Not tested |
@@ -287,8 +291,22 @@ packages in `builds/` are local test artifacts and are not tracked by Git.
    SEL cycles them as well. With **BASS** selected, PRESET, ALGO, or SEL cycles the five bass timbres and their
    Sustain/Note modes.
 6. **EDIT + K1** changes the main tempo from 70 to 140 BPM. **SAVE** keeps that tempo across reboot.
-7. **REC** records a live phrase; press it again to stop and loop, then again to stop the loop. **EDIT + REC** clears
-   the phrase. The phrase is held in RAM and is lost at reboot.
+7. Tap **REC** and play; recording continues as you select different sounds, adding notes to each sound's layer.
+   The fixed 16-second loop begins playing after the first pass, and recording continues on subsequent passes.
+   Tap REC again to stop recording and keep the loop playing (starting it immediately if the first pass is still
+   underway); tap it once more to resume recording. **HOME** stops the loop; REC starts it again with recording
+   enabled. A phrase supports four sounds, with a blue,
+   green, pink or orange timer for each. **EDIT + REC** clears it. To remove the selected sound's layer, press
+   **EDIT + SEL**, then **SEL** to confirm or **HOME** to cancel. **EDIT + SAVE** converts the phrase into a named
+   song for Playback or SEQ;
+   use PRESET and ALGO to enter its name and SAVE to store it.
+   The loop holds 128 note-on/off events (up to 64 notes). `FULL` means no more notes can
+   be added. Notes held longer than the loop are capped just short of one loop. The phrase itself is in RAM and
+   is lost at reboot. It retains instrument, octave and velocity, but not individual variants or control settings.
+   Conversion quantizes notes to the sequencer grid, adjusts durations and rounds the song to full bars; velocity
+   is not stored. It spreads simultaneous pitched notes across the four editable tracks and refuses conversion
+   without discarding the phrase if notes cannot fit or no user song slot is free. The sequencer's five-voice
+   playback limit and individual instrument voice limits still apply.
 8. **MASTER** controls output level. **ARP** toggles the arpeggiator. **GLO** opens on-screen help.
 9. Press **SEQ** to edit the working sequence or **PLAY** to open saved-song playback.
 

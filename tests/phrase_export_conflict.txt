@@ -1,0 +1,24 @@
+# Five simultaneous pitched notes cannot fit the four editable pitched tracks.
+wait 4500
+tap REC
+key 0 down 100
+key 1 down 100
+key 2 down 100
+key 3 down 100
+key 4 down 100
+wait 250
+key 0 up
+key 1 up
+key 2 up
+key 3 up
+key 4 up
+wait 300
+tap REC
+expect phrase_count 10
+press EDIT
+tap SAVE
+release EDIT
+expect phrase_exporting 0
+expect phrase_warning 2
+expect phrase_count 10
+expect seq_saved 3

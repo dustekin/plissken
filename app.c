@@ -344,6 +344,7 @@ static float groove_mix_peak;
 static uint8_t sequence_name_cursor;
 static uint8_t sequence_name_value;
 static uint8_t sequence_name_length;
+static uint8_t phrase_exporting;
 static char sequence_name_buffer[SEQUENCE_NAME_LENGTH];
 static uint8_t sequence_save_slot;
 static uint8_t sequence_slot_count;
@@ -390,9 +391,13 @@ static uint32_t startup_splash_until;
 static uint8_t splash_booted;
 static uint8_t startup_warning_drawn;
 static uint32_t splash_sweep_frame = 0xFFFFu;
-static int8_t live_key_voice[NKEYS];
-static uint8_t live_key_instrument[NKEYS];
-static uint8_t live_key_chord_voice[NKEYS];
+#define PHRASE_EVENTS 128u
+#define PHRASE_NOTES (PHRASE_EVENTS / 2u)
+#define PHRASE_LAYERS 4u
+#define LIVE_KEY_SLOTS (NKEYS + PHRASE_NOTES)
+static int8_t live_key_voice[LIVE_KEY_SLOTS];
+static uint8_t live_key_instrument[LIVE_KEY_SLOTS];
+static uint8_t live_key_chord_voice[LIVE_KEY_SLOTS];
 static uint8_t selected_instrument;
 static volatile uint8_t piano_sampled = 1u;
 static uint8_t chord_voice;
@@ -401,20 +406,31 @@ static uint8_t ui_chord_layout;
 static int8_t instrument_octave[INSTRUMENTS];
 
 /* Small live-performance phrase recorder: one free-running loop of key events. */
-#define PHRASE_EVENTS 128u
 #define PHRASE_MAX_MS 16000u
-#define PHRASE_MIN_MS 250u
 #define PHRASE_UP 0x80u
-enum { PHRASE_IDLE, PHRASE_REC, PHRASE_PLAY };
+enum { PHRASE_IDLE, PHRASE_REC, PHRASE_PLAY, PHRASE_OVERDUB };
 typedef struct {
     uint16_t at;
     uint8_t key;
     uint8_t velocity;
     uint8_t instrument;
     int8_t octave;
+    uint8_t id;
 } phrase_event_t;
 static phrase_event_t phrase[PHRASE_EVENTS];
+static phrase_event_t phrase_overdub[PHRASE_EVENTS];
 static uint8_t phrase_count, phrase_state, phrase_next, ui_phrase_state;
+static uint8_t phrase_overdub_count, phrase_next_id, phrase_full;
+static uint8_t phrase_layers[PHRASE_LAYERS], phrase_remove_confirm, phrase_remove_instrument, phrase_remove_resume;
+static uint8_t phrase_warning_message;
+static uint32_t phrase_warning_until;
+static uint8_t phrase_record_id[NKEYS], phrase_active_key[PHRASE_NOTES];
+static uint32_t phrase_record_started[NKEYS];
+static uint8_t rec_pending;
+static uint32_t rec_started;
+#ifdef PLAT_HOST
+static uint32_t phrase_played_instruments, phrase_played_keys, phrase_overlaps, phrase_wrap_held, phrase_wraps;
+#endif
 static uint16_t phrase_length;
 static uint32_t phrase_start, phrase_down, phrase_held;
 static volatile uint8_t drum_bass_boost;
@@ -442,7 +458,7 @@ static volatile uint8_t cs80_preset;
 static volatile uint8_t cs80_controls[4];
 static uint8_t ui_cs80_preset;
 static uint8_t ui_cs80_controls[4];
-static uint8_t live_key_cs80[NKEYS];
+static uint8_t live_key_cs80[LIVE_KEY_SLOTS];
 #ifdef PLAT_HOST
 static float last_live_increment;
 #endif
@@ -489,7 +505,7 @@ static sample_voice_t bass_sample_voices[MONO_VOICES];
 static sample_voice_t guitar_sample_voices[GUITAR_VOICES];
 static uint32_t guitar_sample_next;
 static uint32_t bass_sample_next;
-static uint8_t live_key_bass_sample[NKEYS];
+static uint8_t live_key_bass_sample[LIVE_KEY_SLOTS];
 enum {
     ROSSFLM1_KICK,
     ROSSFLM1_SNARE,
@@ -1921,7 +1937,7 @@ static uint32_t trigger_chord_voice(int32_t root, uint32_t duration, uint32_t ve
         if (i == 0u)
             first = index;
     }
-    if (key < NKEYS)
+    if (key < LIVE_KEY_SLOTS)
         live_key_chord_voice[key] = chord_instruments[voice % 5u];
     return first;
 }
@@ -1994,7 +2010,7 @@ static void sequence_trigger_event(uint32_t event)
         }
         break;
     default:
-        trigger_chord_voice(note, duration, 100u, NKEYS,
+        trigger_chord_voice(note, duration, 100u, LIVE_KEY_SLOTS,
                             variant < 5u ? variant : 0u);
         break;
     }
@@ -2518,79 +2534,79 @@ static void release_live_key(uint32_t key)
     live_key_voice[key] = -1;
 }
 
-static void trigger_live_key(uint32_t key, uint32_t velocity)
+static void trigger_key_slot(uint32_t key, uint32_t slot, uint32_t velocity)
 {
     uint32_t index;
     int32_t note = 53 + (int32_t)key + 12 * instrument_octave[selected_instrument];
-    live_key_instrument[key] = selected_instrument;
-    live_key_bass_sample[key] = 0u;
-    live_key_cs80[key] = 0u;
+    live_key_instrument[slot] = selected_instrument;
+    live_key_bass_sample[slot] = 0u;
+    live_key_cs80[slot] = 0u;
     switch (selected_instrument) {
     case 0u:
         index = trigger_pooled(juno, JUNO_VOICES, note, 132300u);
-        juno[index].key = (uint8_t)(key + 1u);
+        juno[index].key = (uint8_t)(slot + 1u);
         juno[index].velocity_gain = velocity_gain(velocity);
         break;
     case 1u:
         index = trigger_piano(note, 132300u, velocity);
-        piano[index].key = (uint8_t)(key + 1u);
+        piano[index].key = (uint8_t)(slot + 1u);
         break;
     case 2u:
         index = trigger_mono(pro_one, PRO_ONE_VOICES, note, 132300u, live_release[2]);
-        pro_one[index].key = (uint8_t)(key + 1u);
+        pro_one[index].key = (uint8_t)(slot + 1u);
         pro_one[index].velocity_gain = velocity_gain(velocity);
         break;
     case 3u:
         if (guitar_sound) {
             index = trigger_guitar_sample(note, velocity);
-            guitar_sample_voices[index].key = (uint8_t)(key + 1u);
-            live_key_bass_sample[key] = 1u;
-            live_key_voice[key] = (int8_t)index;
+            guitar_sample_voices[index].key = (uint8_t)(slot + 1u);
+            live_key_bass_sample[slot] = 1u;
+            live_key_voice[slot] = (int8_t)index;
 #ifdef PLAT_HOST
             last_live_increment = 0.0f;
 #endif
             return;
         }
         index = trigger_pooled(guitar, GUITAR_VOICES, note, 132300u);
-        guitar[index].key = (uint8_t)(key + 1u);
+        guitar[index].key = (uint8_t)(slot + 1u);
         guitar[index].velocity_gain = velocity_gain(velocity);
         break;
     case 4u:
         if (bass_sound) {
             index = trigger_bass_note(note, 132300u, velocity);
-            bass_sample_voices[index].key = (uint8_t)(key + 1u);
-            live_key_bass_sample[key] = 1u;
+            bass_sample_voices[index].key = (uint8_t)(slot + 1u);
+            live_key_bass_sample[slot] = 1u;
         } else {
             index = trigger_bass_note(note, 132300u, velocity);
-            bass[index].key = (uint8_t)(key + 1u);
+            bass[index].key = (uint8_t)(slot + 1u);
         }
         break;
     case 7u:
         if (chord_layout && key >= CHORD_SHAPE_KEY && key - CHORD_SHAPE_KEY < CHORD_TYPES)
             chord_controls[0] = (uint8_t)(key - CHORD_SHAPE_KEY);
-        index = trigger_chord(note, 132300u, velocity, key);
+        index = trigger_chord(note, 132300u, velocity, slot);
         break;
     case 5u:
         trigger_drum_sample(key);
 #ifdef PLAT_HOST
         last_live_increment = 0.0f;
 #endif
-        live_key_voice[key] = -1;
+        live_key_voice[slot] = -1;
         return;
     default:
         if (selected_instrument == 6u && cs80_preset) {
             index = trigger_cs80(note, 132300u, cs80_preset);
-            cs80[index].key = (uint8_t)(key + 1u);
+            cs80[index].key = (uint8_t)(slot + 1u);
             cs80[index].velocity_gain = velocity_gain(velocity);
-            live_key_cs80[key] = 1u;
+            live_key_cs80[slot] = 1u;
         } else {
             index = trigger_pooled(cs50, CS50_VOICES, note, 132300u);
-            cs50[index].key = (uint8_t)(key + 1u);
+            cs50[index].key = (uint8_t)(slot + 1u);
             cs50[index].velocity_gain = velocity_gain(velocity);
         }
         break;
     }
-    live_key_voice[key] = (int8_t)index;
+    live_key_voice[slot] = (int8_t)index;
 #ifdef PLAT_HOST
     switch (selected_instrument) {
     case 0u: last_live_increment = juno[index].increment; break;
@@ -2599,7 +2615,7 @@ static void trigger_live_key(uint32_t key, uint32_t velocity)
     case 3u: last_live_increment = guitar[index].increment; break;
     case 4u: last_live_increment = bass_sound ? 0.0f : bass[index].increment; break;
     case 7u:
-        switch (live_key_chord_voice[key]) {
+        switch (live_key_chord_voice[slot]) {
         case 0u: last_live_increment = juno[index].increment; break;
         case 1u: last_live_increment = piano[index].inc[0]; break;
         case 2u: last_live_increment = cs50[index].increment; break;
@@ -2608,11 +2624,16 @@ static void trigger_live_key(uint32_t key, uint32_t velocity)
         }
         break;
     default:
-        last_live_increment = selected_instrument == 6u && live_key_cs80[key]
+        last_live_increment = selected_instrument == 6u && live_key_cs80[slot]
             ? cs80[index].increment[0] : cs50[index].increment;
         break;
     }
 #endif
+}
+
+static void trigger_live_key(uint32_t key, uint32_t velocity)
+{
+    trigger_key_slot(key, key, velocity);
 }
 
 static float piano_voice(piano_t *voice, float level, const uint8_t controls[4])
@@ -3430,8 +3451,16 @@ void app_ui_init(void)
     chord_layout = 0u;
     ui_chord_layout = 0u;
     phrase_count = phrase_state = phrase_next = ui_phrase_state = 0u;
+    phrase_overdub_count = phrase_next_id = phrase_full = rec_pending = 0u;
+    phrase_remove_confirm = phrase_remove_resume = 0u;
+    phrase_warning_message = phrase_exporting = 0u;
+    phrase_warning_until = 0u;
+    for (i = 0; i < PHRASE_LAYERS; i++)
+        phrase_layers[i] = 0u;
     phrase_length = 0u;
     phrase_down = phrase_held = 0u;
+    for (i = 0; i < PHRASE_NOTES; i++)
+        phrase_active_key[i] = 0u;
     cs80_preset = 0u;
     ui_cs80_preset = 0u;
     for (i = 0; i < 4u; i++)
@@ -3447,17 +3476,19 @@ void app_ui_init(void)
             string_controls[i][k] = 0u;
 #ifdef PLAT_HOST
     last_live_increment = 0.0f;
+    phrase_played_instruments = phrase_played_keys = phrase_overlaps = phrase_wrap_held = phrase_wraps = 0u;
 #endif
     for (i = 0; i < TRACKS; i++) {
         instrument_octave[i] = 0;
         for (uint32_t k = 0; k < 4u; k++)
             voice_controls[i][k] = 0u;
     }
-    for (i = 0; i < NKEYS; i++) {
+    for (i = 0; i < LIVE_KEY_SLOTS; i++) {
         live_key_voice[i] = -1;
         live_key_instrument[i] = selected_instrument;
         live_key_chord_voice[i] = 0u;
         live_key_cs80[i] = 0u;
+        live_key_bass_sample[i] = 0u;
     }
     ui_escape_play = 0u;
     ui_drawn = 0u;
@@ -3631,58 +3662,151 @@ static uint32_t phrase_popcount(uint32_t bits)
     return n;
 }
 
+static int32_t phrase_layer(uint8_t instrument)
+{
+    for (uint32_t i = 0; i < PHRASE_LAYERS; i++)
+        if (phrase_layers[i] == instrument + 1u)
+            return (int32_t)i;
+    return -1;
+}
+
+static int32_t phrase_free_layer(void)
+{
+    for (uint32_t i = 0; i < PHRASE_LAYERS; i++)
+        if (!phrase_layers[i])
+            return (int32_t)i;
+    return -1;
+}
+
+static void phrase_layer_warning(void)
+{
+    phrase_warning_message = 1u;
+    phrase_warning_until = plat_ms() + 1800u;
+    ui_drawn = 0u;
+}
+
 static void phrase_release_all(void)
 {
-    for (uint32_t k = 0; k < NKEYS; k++)
-        if (phrase_held & (1u << k))
-            release_live_key(k);
+    for (uint32_t i = 0; i < PHRASE_NOTES; i++) {
+        if (phrase_active_key[i])
+            release_live_key(NKEYS + i);
+        phrase_active_key[i] = 0u;
+    }
     phrase_held = 0u;
 }
 
+static void phrase_finish_overdub(void);
+static void phrase_finish_recording(void);
+static void phrase_update(void);
+
 static void phrase_abort(void)
 {
+    if (phrase_state == PHRASE_REC)
+        phrase_finish_recording();
+    if (phrase_state == PHRASE_OVERDUB)
+        phrase_finish_overdub();
     phrase_release_all();
-    if (phrase_state == PHRASE_REC) {
-        phrase_count = 0u;
-        phrase_length = 0u;
-    }
     phrase_state = PHRASE_IDLE;
     phrase_down = 0u;
+    rec_pending = 0u;
+}
+
+static void phrase_commit_note(uint8_t id)
+{
+    uint8_t kept = 0u;
+    uint32_t t;
+    phrase_update();
+    for (uint32_t i = 0; i < phrase_overdub_count; i++) {
+        phrase_event_t event = phrase_overdub[i];
+        if (event.id == id) {
+            uint32_t j = phrase_count++;
+            while (j && phrase[j - 1u].at > event.at) {
+                phrase[j] = phrase[j - 1u];
+                j--;
+            }
+            phrase[j] = event;
+        } else {
+            phrase_overdub[kept++] = event;
+        }
+    }
+    phrase_overdub_count = kept;
+    t = (plat_ms() - phrase_start) % phrase_length;
+    phrase_next = 0u;
+    while (phrase_next < phrase_count && phrase[phrase_next].at <= t)
+        phrase_next++;
 }
 
 static void phrase_record(uint32_t key, uint32_t velocity, int down)
 {
     uint32_t elapsed = plat_ms() - phrase_start;
+    uint8_t *count;
+    phrase_event_t *events;
     phrase_event_t *event;
-    if (phrase_state != PHRASE_REC || elapsed >= PHRASE_MAX_MS)
-        return;
-    if (down) {
-        /* Keep room to close every key that is still held when recording stops. */
-        if (phrase_count + phrase_popcount(phrase_down) + 2u > PHRASE_EVENTS)
+    if (phrase_state == PHRASE_REC) {
+        if (elapsed >= PHRASE_MAX_MS)
             return;
+        count = &phrase_count;
+        events = phrase;
+    } else if (phrase_state == PHRASE_OVERDUB) {
+        elapsed %= phrase_length;
+        count = &phrase_overdub_count;
+        events = phrase_overdub;
+    } else {
+        return;
+    }
+    if (down) {
+        int32_t layer = phrase_layer(selected_instrument);
+        if (layer < 0)
+            layer = phrase_free_layer();
+        if (layer < 0) {
+            phrase_layer_warning();
+            return;
+        }
+        if (phrase_next_id >= PHRASE_NOTES
+            || phrase_count + phrase_overdub_count + phrase_popcount(phrase_down) + 2u > PHRASE_EVENTS) {
+            phrase_full = 1u;
+            return;
+        }
+        phrase_layers[layer] = selected_instrument + 1u;
         phrase_down |= 1u << key;
+        phrase_record_id[key] = phrase_next_id++;
+        phrase_record_started[key] = plat_ms();
+        event = &events[(*count)++];
+        event->velocity = (uint8_t)velocity;
+        event->instrument = selected_instrument;
+        event->octave = instrument_octave[selected_instrument];
+        event->id = phrase_record_id[key];
     } else {
         if (!(phrase_down & (1u << key)))
             return;
         phrase_down &= ~(1u << key);
+        event = &events[(*count)++];
+        for (uint32_t i = *count - 1u; i-- > 0u;)
+            if (events[i].id == phrase_record_id[key] && !(events[i].key & PHRASE_UP)) {
+                *event = events[i];
+                break;
+            }
+        if (phrase_state == PHRASE_OVERDUB
+            && plat_ms() - phrase_record_started[key] >= phrase_length)
+            elapsed = (event->at + phrase_length - 1u) % phrase_length;
     }
-    event = &phrase[phrase_count++];
     event->at = (uint16_t)elapsed;
     event->key = (uint8_t)(key | (down ? 0u : PHRASE_UP));
-    event->velocity = (uint8_t)velocity;
-    event->instrument = selected_instrument;
-    event->octave = instrument_octave[selected_instrument];
+    if (!down && phrase_state == PHRASE_OVERDUB)
+        phrase_commit_note(phrase_record_id[key]);
 }
 
 static void phrase_finish_recording(void)
 {
     uint32_t elapsed = plat_ms() - phrase_start;
-    uint16_t length = (uint16_t)(elapsed > PHRASE_MAX_MS ? PHRASE_MAX_MS : elapsed);
-    if (!phrase_count || length < PHRASE_MIN_MS) {
+    if (!phrase_count) {
         phrase_count = 0u;
         phrase_length = 0u;
         phrase_state = PHRASE_IDLE;
         phrase_down = 0u;
+        phrase_next_id = 0u;
+        for (uint32_t i = 0; i < PHRASE_LAYERS; i++)
+            phrase_layers[i] = 0u;
         return;
     }
     for (uint32_t k = 0; k < NKEYS; k++) {
@@ -3694,38 +3818,77 @@ static void phrase_finish_recording(void)
                     break;
                 }
             phrase[phrase_count] = phrase[source];
-            phrase[phrase_count].at = (uint16_t)(length - 1u);
+                phrase[phrase_count].at = (uint16_t)(elapsed < PHRASE_MAX_MS ? elapsed : PHRASE_MAX_MS - 1u);
             phrase[phrase_count].key = (uint8_t)(k | PHRASE_UP);
             phrase_count++;
         }
     }
     phrase_down = 0u;
-    phrase_length = length;
+    phrase_length = PHRASE_MAX_MS;
     phrase_state = PHRASE_PLAY;
     phrase_start = plat_ms();
     phrase_next = 0u;
+}
+
+static void phrase_finish_overdub(void)
+{
+    uint32_t now, t;
+    if (phrase_state != PHRASE_OVERDUB)
+        return;
+    phrase_update();
+    for (uint32_t k = 0; k < NKEYS; k++)
+        if (phrase_down & (1u << k))
+            phrase_record(k, 0u, 0);
+    for (uint32_t i = 0; i < phrase_overdub_count; i++) {
+        phrase_event_t event = phrase_overdub[i];
+        uint32_t j = phrase_count++;
+        while (j && phrase[j - 1u].at > event.at) {
+            phrase[j] = phrase[j - 1u];
+            j--;
+        }
+        phrase[j] = event;
+    }
+    phrase_overdub_count = 0u;
+    phrase_state = PHRASE_PLAY;
+    now = plat_ms();
+    t = (now - phrase_start) % phrase_length;
+    phrase_next = 0u;
+    while (phrase_next < phrase_count && phrase[phrase_next].at <= t)
+        phrase_next++;
 }
 
 static void phrase_play_event(const phrase_event_t *event)
 {
     uint32_t key = event->key & ~PHRASE_UP;
     uint32_t bit = 1u << key;
+    uint32_t slot = NKEYS + event->id;
     uint8_t saved_instrument = selected_instrument;
     int8_t saved_octave = instrument_octave[event->instrument];
     if (event->key & PHRASE_UP) {
-        if (phrase_held & bit) {
-            release_live_key(key);
+        if (phrase_active_key[event->id]) {
+            release_live_key(slot);
+            phrase_active_key[event->id] = 0u;
+            for (uint32_t i = 0; i < PHRASE_NOTES; i++)
+                if (phrase_active_key[i] == key + 1u)
+                    return;
             phrase_held &= ~bit;
         }
         return;
     }
-    if ((previous_keys & bit) || (phrase_held & bit))
-        return;
+    if (phrase_active_key[event->id])
+        release_live_key(slot);
+#ifdef PLAT_HOST
+    phrase_played_instruments |= 1u << event->instrument;
+    phrase_played_keys |= bit;
+    if (phrase_held & bit)
+        phrase_overlaps++;
+#endif
     selected_instrument = event->instrument;
     instrument_octave[event->instrument] = event->octave;
-    trigger_live_key(key, event->velocity);
+    trigger_key_slot(key, slot, event->velocity);
     selected_instrument = saved_instrument;
     instrument_octave[event->instrument] = saved_octave;
+    phrase_active_key[event->id] = (uint8_t)(key + 1u);
     phrase_held |= bit;
 }
 
@@ -3734,15 +3897,28 @@ static void phrase_update(void)
     uint32_t now = plat_ms();
     uint32_t t;
     if (phrase_state == PHRASE_REC) {
-        if (now - phrase_start >= PHRASE_MAX_MS)
-            phrase_finish_recording();
+        if (now - phrase_start >= PHRASE_MAX_MS) {
+            if (phrase_count) {
+                phrase_finish_recording();
+                phrase_state = PHRASE_OVERDUB;
+                phrase_update();
+            } else {
+                phrase_start = now;
+            }
+        }
         return;
     }
-    if (phrase_state != PHRASE_PLAY)
+    if (phrase_state != PHRASE_PLAY && phrase_state != PHRASE_OVERDUB)
         return;
     t = now - phrase_start;
     if (t >= phrase_length) {
-        phrase_release_all();
+        while (phrase_next < phrase_count)
+            phrase_play_event(&phrase[phrase_next++]);
+#ifdef PLAT_HOST
+        phrase_wraps++;
+        if (phrase_held)
+            phrase_wrap_held++;
+#endif
         phrase_start += phrase_length;
         t = now - phrase_start;
         if (t >= phrase_length) {
@@ -3761,19 +3937,34 @@ static void phrase_button(int edit_held)
         phrase_abort();
         phrase_count = 0u;
         phrase_length = 0u;
+        phrase_next_id = phrase_full = 0u;
+        for (uint32_t i = 0; i < PHRASE_LAYERS; i++)
+            phrase_layers[i] = 0u;
     } else if (phrase_state == PHRASE_IDLE && phrase_count) {
         phrase_start = plat_ms();
         phrase_next = 0u;
-        phrase_state = PHRASE_PLAY;
+        phrase_overdub_count = 0u;
+        phrase_down = 0u;
+        phrase_state = PHRASE_OVERDUB;
     } else if (phrase_state == PHRASE_IDLE) {
         phrase_count = 0u;
         phrase_down = 0u;
+        phrase_next_id = phrase_full = 0u;
+        for (uint32_t i = 0; i < PHRASE_LAYERS; i++)
+            phrase_layers[i] = 0u;
         phrase_start = plat_ms();
         phrase_state = PHRASE_REC;
     } else if (phrase_state == PHRASE_REC) {
         phrase_finish_recording();
+    } else if (phrase_state == PHRASE_OVERDUB) {
+        phrase_finish_overdub();
+    } else if (phrase_layer(selected_instrument) < 0 && phrase_free_layer() < 0) {
+        phrase_layer_warning();
     } else {
-        phrase_abort();
+        phrase_overdub_count = 0u;
+        phrase_down = 0u;
+        phrase_full = 0u;
+        phrase_state = PHRASE_OVERDUB;
     }
 }
 
@@ -4553,6 +4744,24 @@ static void sequence_save_named(void)
         sequence_show_warning(3u);
         return;
     }
+    if (phrase_exporting) {
+        uint32_t bytes;
+        for (uint32_t i = 0; i < SEQUENCE_NAME_LENGTH; i++)
+            sequence_playback.header.name[i] = i < sequence_name_length ? sequence_name_buffer[i] : 0;
+        bytes = (uint32_t)sizeof sequence_playback.header
+            + (uint32_t)sequence_playback.header.count * sizeof(uint32_t);
+        if (!sequence_header_valid(&sequence_playback.header, (int)bytes)
+            || !sequence_contents_valid(&sequence_playback)
+            || plat_store_save(sequence_slot_object(sequence_save_slot), &sequence_playback, bytes) != 0) {
+            sequence_show_warning(4u);
+            return;
+        }
+        phrase_exporting = 0u;
+        sequence_scan_slots();
+        sequence_screen = SCREEN_MAIN;
+        ui_drawn = 0u;
+        return;
+    }
     for (uint32_t i = 0; i < SEQUENCE_NAME_LENGTH; i++) {
         previous_name[i] = sequence.header.name[i];
         sequence.header.name[i] = i < sequence_name_length ? sequence_name_buffer[i] : 0;
@@ -4669,7 +4878,7 @@ static void sequence_help_toggle(void)
 static uint8_t sequence_help_page_count(void)
 {
     return sequence_help_return_screen == SCREEN_SEQUENCE ? 9u
-        : sequence_help_return_screen == SCREEN_PLAYBACK ? 2u : 4u;
+        : sequence_help_return_screen == SCREEN_PLAYBACK ? 2u : 6u;
 }
 
 static void sequence_show_notice(uint8_t notice)
@@ -4911,12 +5120,202 @@ static void phrase_clear(void)
     phrase_abort();
     phrase_count = 0u;
     phrase_length = 0u;
+    phrase_next_id = phrase_full = 0u;
+    for (uint32_t i = 0; i < PHRASE_LAYERS; i++)
+        phrase_layers[i] = 0u;
+}
+
+static void phrase_remove_layer(uint8_t instrument)
+{
+    uint8_t ids[PHRASE_NOTES], count = 0u, next_id = 0u;
+    int32_t layer = phrase_layer(instrument);
+    if (layer < 0)
+        return;
+    if (phrase_state == PHRASE_OVERDUB)
+        phrase_finish_overdub();
+    phrase_release_all();
+    for (uint32_t i = 0; i < PHRASE_NOTES; i++)
+        ids[i] = 0xFFu;
+    for (uint32_t i = 0; i < phrase_count; i++) {
+        phrase_event_t event = phrase[i];
+        if (event.instrument == instrument)
+            continue;
+        if (ids[event.id] == 0xFFu)
+            ids[event.id] = next_id++;
+        event.id = ids[event.id];
+        phrase[count++] = event;
+    }
+    phrase_count = count;
+    phrase_next_id = next_id;
+    phrase_layers[layer] = 0u;
+    phrase_full = 0u;
+    for (uint32_t k = 0; k < NKEYS; k++) {
+        if (!(phrase_down & (1u << k)))
+            continue;
+        if (ids[phrase_record_id[k]] == 0xFFu)
+            phrase_down &= ~(1u << k);
+        else
+            phrase_record_id[k] = ids[phrase_record_id[k]];
+    }
+    if (!phrase_count && phrase_state != PHRASE_REC && !phrase_remove_resume) {
+        phrase_abort();
+        phrase_length = 0u;
+    } else if (phrase_state == PHRASE_PLAY) {
+        uint32_t t = (plat_ms() - phrase_start) % phrase_length;
+        phrase_next = 0u;
+        while (phrase_next < phrase_count && phrase[phrase_next].at <= t)
+            phrase_next++;
+    }
+    ui_drawn = 0u;
+}
+
+static int phrase_export_note(const phrase_event_t *note, uint32_t step, uint32_t length)
+{
+    uint8_t instrument = note->instrument, variant, track, duration = 0u;
+    uint32_t best = 0xFFFFFFFFu;
+    uint8_t saved_instrument = selected_instrument;
+    selected_instrument = instrument;
+    variant = instrument == 5u ? (uint8_t)((note->key & ~PHRASE_UP) % ROSSFLM1_SAMPLE_COUNT)
+                                : sequence_current_variant();
+    selected_instrument = saved_instrument;
+    for (uint8_t i = 0; i < 7u; i++) {
+        uint32_t distance = sequence_note_steps[i] > length
+            ? sequence_note_steps[i] - length : length - sequence_note_steps[i];
+        if (distance < best) {
+            best = distance;
+            duration = i;
+        }
+    }
+    if (instrument == 5u) {
+        track = SEQUENCE_DRUM_TRACK;
+        duration = SEQUENCE_DRUM_NATURAL;
+        for (uint32_t i = 0; i < sequence_playback.header.count; i++)
+            if (sequence_event_track(sequence_playback.events[i]) == track
+                && sequence_event_step(sequence_playback.events[i]) == step
+                && sequence_event_note(sequence_playback.events[i]) == variant)
+                return 0;
+    } else {
+        int32_t preferred = phrase_layer(instrument);
+        track = 0xFFu;
+        for (uint32_t attempt = 0; attempt < SEQUENCE_MELODIC_TRACKS; attempt++) {
+            uint8_t candidate = (uint8_t)(((preferred < 0 ? 0u : (uint32_t)preferred) + attempt)
+                                          % SEQUENCE_MELODIC_TRACKS);
+            uint8_t occupied = 0u;
+            for (uint32_t i = 0; i < sequence_playback.header.count; i++)
+                if (sequence_event_track(sequence_playback.events[i]) == candidate
+                    && sequence_event_step(sequence_playback.events[i]) == step) {
+                    occupied = 1u;
+                    break;
+                }
+            if (!occupied) {
+                track = candidate;
+                break;
+            }
+        }
+        if (track == 0xFFu)
+            return 0;
+    }
+    if (sequence_playback.header.count >= SEQUENCE_EVENT_MAX)
+        return 0;
+    sequence_playback.events[sequence_playback.header.count++] = sequence_event_make(
+        step, instrument == 5u ? variant : (uint8_t)clamp(53 + (int32_t)(note->key & ~PHRASE_UP)
+                                                           + 12 * note->octave, 0, 127),
+        duration, track, instrument, variant);
+    if (track < SEQUENCE_MELODIC_TRACKS) {
+        sequence_playback.header.instrument[track] = instrument;
+        sequence_playback.header.variant[track] = variant;
+    }
+    return 1;
+}
+
+static void phrase_export_song(void)
+{
+    uint32_t loop_steps, slot, tempo = (uint32_t)requested_tempo;
+    if (phrase_state == PHRASE_REC)
+        phrase_finish_recording();
+    if (!phrase_count || !phrase_length)
+        return;
+    phrase_abort();
+    sequence_scan_slots();
+    for (slot = 0; slot < SEQUENCE_USER_SLOTS && sequence_slots[slot].used; slot++)
+        ;
+    if (slot == SEQUENCE_USER_SLOTS) {
+        phrase_warning_message = 3u;
+        phrase_warning_until = plat_ms() + 1800u;
+        ui_drawn = 0u;
+        return;
+    }
+    sequence_playback.header.magic = SEQUENCE_MAGIC;
+    sequence_playback.header.version = SEQUENCE_VERSION;
+    sequence_playback.header.count = 0u;
+    sequence_playback.header.meter = METER_4_4;
+    sequence_playback.header.tempo = (uint8_t)tempo;
+    sequence_playback.header.drum_variant = 0u;
+    for (uint32_t i = 0; i < SEQUENCE_MELODIC_TRACKS; i++) {
+        sequence_playback.header.instrument[i] = (uint8_t)i;
+        sequence_playback.header.variant[i] = 0u;
+    }
+    for (uint32_t i = 0; i < SEQUENCE_NAME_LENGTH; i++)
+        sequence_playback.header.name[i] = 0;
+    loop_steps = ((uint32_t)phrase_length * tempo * 4u + 30000u) / 60000u;
+    if (!loop_steps)
+        loop_steps = 1u;
+    for (uint32_t i = 0; i < phrase_count; i++) {
+        const phrase_event_t *note = &phrase[i], *end = 0;
+        uint32_t start, length, end_ms;
+        if (note->key & PHRASE_UP)
+            continue;
+        for (uint32_t j = 0; j < phrase_count; j++)
+            if (phrase[j].id == note->id && (phrase[j].key & PHRASE_UP)) {
+                end = &phrase[j];
+                break;
+            }
+        if (!end)
+            goto cannot_convert;
+        start = ((uint32_t)note->at * tempo * 4u + 30000u) / 60000u;
+        if (start >= loop_steps)
+            start = loop_steps - 1u;
+        end_ms = end->at;
+        if (end_ms < note->at) {
+            length = ((phrase_length - note->at) * tempo * 4u + 30000u) / 60000u;
+            if (!length)
+                length = 1u;
+            if (!phrase_export_note(note, start, length))
+                goto cannot_convert;
+            length = (end_ms * tempo * 4u + 30000u) / 60000u;
+            if (length && !phrase_export_note(note, 0u, length))
+                goto cannot_convert;
+        } else {
+            length = ((end_ms - note->at) * tempo * 4u + 30000u) / 60000u;
+            if (!length)
+                length = 1u;
+            if (!phrase_export_note(note, start, length))
+                goto cannot_convert;
+        }
+    }
+    for (uint32_t i = 0; i < sequence_playback.header.count; i++) {
+        uint32_t end = sequence_event_step(sequence_playback.events[i])
+            + sequence_event_length_steps(sequence_playback.events[i], tempo);
+        if (end > loop_steps)
+            loop_steps = end;
+    }
+    sequence_playback.header.bars = (uint8_t)((loop_steps + 15u) / 16u);
+    phrase_exporting = 1u;
+    sequence_start_name_prompt((uint8_t)slot);
+    return;
+
+cannot_convert:
+    phrase_warning_message = 2u;
+    phrase_warning_until = plat_ms() + 1800u;
+    ui_drawn = 0u;
 }
 
 static void phrase_reverse(void)
 {
     if (phrase_state == PHRASE_REC || !phrase_count || !phrase_length)
         return;
+    if (phrase_state == PHRASE_OVERDUB)
+        phrase_finish_overdub();
     phrase_release_all();
     for (uint32_t i = 0; i < phrase_count; i++) {
         phrase[i].at = (uint16_t)(phrase[i].at < phrase_length ? phrase_length - 1u - phrase[i].at : 0u);
@@ -5094,7 +5493,10 @@ static void sequence_input(uint32_t buttons, uint32_t pressed, uint32_t keys,
         return;
     }
     if (pressed & (1u << B_HOME)) {
-        if (screen == SCREEN_PLAYBACK)
+        if (screen == SCREEN_NAME && phrase_exporting) {
+            phrase_exporting = 0u;
+            sequence_screen = SCREEN_MAIN;
+        } else if (screen == SCREEN_PLAYBACK)
             sequence_to_main();
         else if (screen == SCREEN_SEQUENCE)
             sequence_to_main();
@@ -5107,7 +5509,10 @@ static void sequence_input(uint32_t buttons, uint32_t pressed, uint32_t keys,
         return;
     }
     if (pressed & (1u << B_SEQ)) {
-        if (screen == SCREEN_SEQUENCE)
+        if (screen == SCREEN_NAME && phrase_exporting) {
+            phrase_exporting = 0u;
+            sequence_screen = SCREEN_MAIN;
+        } else if (screen == SCREEN_SEQUENCE)
             sequence_to_main();
         else if (screen == SCREEN_PLAYBACK)
             sequence_edit_selected();
@@ -5500,6 +5905,14 @@ void app_input_only(void)
         return;
     }
     if (sequence_screen != SCREEN_MAIN) {
+        if (sequence_screen == SCREEN_HELP && sequence_help_return_screen == SCREEN_MAIN) {
+            for (uint32_t k = 0; k < NKEYS; k++)
+                if (!(keys & (1u << k)) && (previous_keys & (1u << k))) {
+                    release_live_key(k);
+                    phrase_record(k, 0u, 0);
+                }
+            phrase_update();
+        }
         sequence_input(buttons, pressed, keys, instrument_delta, algorithm_delta, preset_delta,
                        delta, k2, k3, boost_delta, master_position);
         return;
@@ -5522,6 +5935,47 @@ void app_input_only(void)
             return;
         }
     }
+    if (phrase_remove_confirm) {
+        if (pressed & (1u << B_SEL)) {
+            phrase_remove_layer(phrase_remove_instrument);
+            phrase_remove_confirm = 0u;
+        } else if (pressed & ((1u << B_HOME) | (1u << B_SEQ))) {
+            phrase_remove_confirm = 0u;
+        }
+        if (!phrase_remove_confirm && phrase_remove_resume && phrase_state == PHRASE_PLAY) {
+            phrase_state = PHRASE_OVERDUB;
+            phrase_remove_resume = 0u;
+        }
+        for (uint32_t k = 0; k < NKEYS; k++)
+            if (!(keys & (1u << k)) && (previous_keys & (1u << k))) {
+                release_live_key(k);
+                phrase_record(k, 0u, 0);
+            }
+        phrase_update();
+        previous_keys = keys;
+        previous_buttons = buttons;
+        ui_drawn = 0u;
+        return;
+    }
+    if (edit_held && (pressed & (1u << B_SEL)) && phrase_count
+        && phrase_layer(selected_instrument) >= 0) {
+        phrase_remove_resume = phrase_state == PHRASE_OVERDUB;
+        if (phrase_state == PHRASE_OVERDUB)
+            phrase_finish_overdub();
+        phrase_remove_instrument = selected_instrument;
+        phrase_remove_confirm = 1u;
+        previous_keys = keys;
+        previous_buttons = buttons;
+        ui_drawn = 0u;
+        return;
+    }
+    if (edit_held && (pressed & (1u << B_SAVE)) && phrase_count) {
+        phrase_export_song();
+        previous_keys = keys;
+        previous_buttons = buttons;
+        ui_drawn = 0u;
+        return;
+    }
     if (pressed & (1u << B_PLAY)) {
         sequence_open_playback();
         previous_keys = keys;
@@ -5532,6 +5986,7 @@ void app_input_only(void)
     layer_update(buttons, pressed, delta || k2 || k3 || boost_delta);
     if (pressed & (1u << B_HOME))
         all_notes_off();
+    phrase_update();
 #ifdef APP_TOUCH
     if (requested_escape_play) {
         previous_keys = keys;
@@ -5597,8 +6052,34 @@ void app_input_only(void)
         }
     }
     arp_update();
-    if (pressed & (1u << B_REC))
-        phrase_button(edit_held);
+    if (pressed & (1u << B_REC)) {
+        if (edit_held) {
+            phrase_button(1);
+        } else {
+            rec_pending = 1u;
+            rec_started = plat_ms();
+        }
+    }
+    if (rec_pending && (buttons & (1u << B_REC))
+        && plat_ms() - rec_started >= LAYER_HOLD_MS
+        && (phrase_state == PHRASE_PLAY || phrase_state == PHRASE_OVERDUB)) {
+        if (phrase_state == PHRASE_PLAY) {
+            if (phrase_layer(selected_instrument) < 0 && phrase_free_layer() < 0) {
+                phrase_layer_warning();
+            } else {
+                phrase_overdub_count = 0u;
+                phrase_down = 0u;
+                phrase_full = 0u;
+                phrase_state = PHRASE_OVERDUB;
+            }
+        } else {
+            phrase_finish_overdub();
+        }
+        rec_pending = 0u;
+    } else if (rec_pending && !(buttons & (1u << B_REC))) {
+        rec_pending = 0u;
+        phrase_button(0);
+    }
     phrase_update();
     portrait_master_accumulator += master_delta;
     while (portrait_master_accumulator >= 32) {
@@ -5762,6 +6243,26 @@ static void draw_jc_face(void)
                 cv_px[(out / JC_FACE_WIDTH) * 240u + x + out % JC_FACE_WIDTH] =
                     swap16(dim_color(portrait_color_visible ? knob_image_shade(knob_colors[portrait_color], color)
                                   : jc_face_palette[color], percent));
+    }
+}
+
+static void draw_phrase_timer(uint8_t value, uint16_t color)
+{
+    static const uint8_t digits[10][7] = {
+        {14,17,19,21,25,17,14}, {4,12,4,4,4,4,14}, {14,17,1,2,4,8,31},
+        {30,1,1,14,1,1,30}, {2,6,10,18,31,2,2}, {31,16,16,30,1,1,30},
+        {14,16,16,30,17,17,14}, {31,1,2,4,8,8,8}, {14,17,17,14,17,17,14},
+        {14,17,17,15,1,1,14}
+    };
+    uint32_t count = value >= 10u ? 2u : 1u;
+    int32_t x = count == 2u ? 109 : 115;
+    for (uint32_t digit = 0; digit < count; digit++) {
+        uint8_t n = count == 2u && digit == 0u ? 1u : value % 10u;
+        for (uint32_t y = 0; y < 25u; y++)
+            for (uint32_t col = 0; col < 5u; col++)
+                if (digits[n][y * 7u / 25u] & (1u << (4u - col)))
+                    cv_rect(x + (int32_t)digit * 12 + (int32_t)col * 2,
+                            10 + (int32_t)y, 2, 1, color);
     }
 }
 
@@ -6164,11 +6665,13 @@ static void sequence_draw_info(void)
 
 static void sequence_draw_help(void)
 {
-    static const char *const main_lines[4][4] = {
+    static const char *const main_lines[6][4] = {
         {"VERSION " APP_VERSION, "SELECT: SOUND", "KEYS: PLAY NOTES", "OCT: SHIFT PITCH"},
         {"SEL: SOUND VARIANT", "K1-K4: SOUND FX", "ENV: MUTE CHORDS", "LFO: MUTE BASS"},
         {"ARP: ARPEGGIATOR", "EDIT+K1: TEMPO", "SAVE: STORE TEMPO", "PLAY OPENS PLAYBACK"},
-        {"SEQ OPENS SEQUENCER", "TAP EDIT: GROOVEBOX", "HOME / EDIT: EXIT", "KEYS: LIVE LEAD"}
+        {"SEQ OPENS SEQUENCER", "TAP EDIT: GROOVEBOX", "HOME / EDIT: EXIT", "KEYS: LIVE LEAD"},
+        {"REC: RECORD / PAUSE", "SELECT: LAYER", "LOOP: 16 SECONDS", "4 SOUNDS MAX"},
+        {"EDIT+SEL: REMOVE", "SEL YES / HOME NO", "EDIT+REC: CLEAR", "EDIT+SAVE: SONG"}
     };
     static const char *const playback_lines[2][4] = {
         {"PRESET: PICK SONG", "PLAY: START / STOP", "REC: DELETE SONG", "EDIT: GROOVEBOX"},
@@ -6185,7 +6688,7 @@ static void sequence_draw_help(void)
         {"JUNO", "PIANO", "PRO-1", "GUITAR"},
         {"BASS", "LM-1", "CS-50 / CS-80", "CHORD"}
     };
-    char main_title[] = "MAIN HELP 1/4";
+    char main_title[] = "MAIN HELP 1/6";
     char playback_title[] = "PLAYBACK HELP 1/2";
     char sequence_title[] = "SEQUENCER HELP 1/9";
     const char *const (*lines)[4];
@@ -6526,11 +7029,13 @@ static void groove_draw_help(void)
 void app_frame(void)
 {
     static uint32_t sequence_last_draw;
+    static uint8_t ui_phrase_timer, ui_phrase_layer, ui_phrase_overlay;
     uint32_t i;
     uint32_t now;
     char tempo_text[8], octave_text[] = "OCT +0";
     int32_t tempo;
     uint8_t playing;
+    uint8_t phrase_timer = 0u, phrase_color = 0u, phrase_overlay = 0u;
     int redraw, drum_label_changed = 0;
 
     app_input_only();
@@ -6652,6 +7157,22 @@ void app_frame(void)
         return;
     }
     now = plat_ms();
+    if (phrase_state != PHRASE_IDLE) {
+        uint32_t elapsed = now - phrase_start;
+        int32_t layer = phrase_layer(selected_instrument);
+        if (phrase_state != PHRASE_REC && phrase_length)
+            elapsed %= phrase_length;
+        phrase_timer = (uint8_t)(elapsed / 1000u + 1u);
+        if (phrase_timer > 16u)
+            phrase_timer = 16u;
+        if (layer < 0)
+            layer = phrase_free_layer();
+        phrase_color = (uint8_t)(layer < 0 ? PHRASE_LAYERS - 1u : (uint32_t)layer);
+    }
+    if (phrase_remove_confirm)
+        phrase_overlay = 2u;
+    else if ((int32_t)(phrase_warning_until - now) > 0 && ((now / 250u) & 1u))
+        phrase_overlay = 1u;
     if (ui_drum_sample_event != drum_sample_event) {
         ui_drum_sample_event = drum_sample_event;
         ui_drum_sample = last_drum_sample;
@@ -6665,6 +7186,8 @@ void app_frame(void)
     tempo = requested_tempo;
     playing = requested_play;
     redraw = drum_label_changed || !ui_drawn || battery_brightness() != ui_jc_brightness
+        || phrase_timer != ui_phrase_timer || phrase_color != ui_phrase_layer
+        || phrase_overlay != ui_phrase_overlay
         || tempo != ui_tempo || playing != ui_playing || requested_seq != ui_seq || save_failed != ui_save_failed
         || portrait_color != ui_portrait_color
         || portrait_color_visible != ui_portrait_color_visible
@@ -6672,7 +7195,8 @@ void app_frame(void)
         || knob_image_frame != ui_knob_image_frame || knob_image_color != ui_knob_image_color
         || selected_instrument != ui_instrument || chord_voice != ui_chord_voice
                 || chord_layout != ui_chord_layout || cs80_preset != ui_cs80_preset
-                || (uint8_t)(phrase_state | (phrase_count ? 4u : 0u)) != ui_phrase_state
+                || (uint8_t)(phrase_state | (phrase_count ? 4u : 0u)
+                             | (phrase_full ? 8u : 0u)) != ui_phrase_state
         || instrument_octave[selected_instrument] != ui_octave
         || drum_bass_boost != ui_drum_bass_boost || bass_mode_index() != ui_bass_mode
         || guitar_mode_index() != ui_guitar_mode
@@ -6710,7 +7234,10 @@ void app_frame(void)
         draw_text(172, 12, "BPM", C_GRAY);
         draw_text(202, 12, tempo_text, C_HI);
         draw_text(12, 38, playing ? "PLAYING  7 PARTS" : "STOPPED  7 PARTS", playing ? C_HI : C_GRAY);
-        draw_jc_face();
+        if (phrase_timer)
+            draw_phrase_timer(phrase_timer, knob_colors[phrase_color]);
+        else
+            draw_jc_face();
         if (requested_seq)
             draw_text(108, 76, "SEQ", C_HI);
         ui_jc_brightness = battery_brightness();
@@ -6725,6 +7252,22 @@ void app_frame(void)
             }
         }
         draw_knob_settings();
+        if (phrase_overlay) {
+            const uint16_t orange = RGB(255, 150, 20);
+            cv_rect(4, 94, 232, 48, RGB(70, 22, 0));
+            cv_line(4, 94, 235, 94, orange);
+            cv_line(4, 141, 235, 141, orange);
+            cv_line(4, 94, 4, 141, orange);
+            cv_line(235, 94, 235, 141, orange);
+            cv_text(14, 96, &FONT_M, phrase_overlay == 2u ? "Remove layer?"
+                    : phrase_warning_message == 1u ? "Too many sounds,"
+                    : phrase_warning_message == 2u ? "Cannot convert"
+                    : "No free song slot", C_WHITE);
+            cv_text(14, 118, &FONT_M, phrase_overlay == 2u ? "SEL: YES  HOME: NO"
+                    : phrase_warning_message == 1u ? "Snake!"
+                    : phrase_warning_message == 2u ? "Too many notes"
+                    : "Delete a song", orange);
+        }
         cv_blit(0, 0);
         cv_begin(240, 96, C_BLACK);
         for (i = 4u; i < TRACKS; i++) {
@@ -6762,14 +7305,21 @@ void app_frame(void)
                   selected_instrument == 7u ? (chord_layout ? "ALGO: SPLIT" : "ALGO: 1 KEY") : "EDIT+K1: BPM  SAVE: STORE",
                   plat_audio_status() || save_failed ? C_HI : C_GRAY);
         if (phrase_state != PHRASE_IDLE)
-            draw_text(204, 63, phrase_state == PHRASE_REC ? "REC" : "LOOP",
-                      phrase_state == PHRASE_REC ? RGB(255, 90, 90) : C_HI);
+            draw_text(204, 63, phrase_full ? "FULL"
+                      : phrase_state == PHRASE_REC ? "REC"
+                      : phrase_state == PHRASE_OVERDUB ? "DUB" : "LOOP",
+                      phrase_full || phrase_state == PHRASE_REC || phrase_state == PHRASE_OVERDUB
+                      ? RGB(255, 90, 90) : C_HI);
         else if (phrase_count)
             draw_text(204, 63, "PHR", C_GRAY);
         draw_text(178, 82, "GLO: HELP", C_HI);
         cv_blit(0, 144);
         ui_tempo = tempo;
-        ui_phrase_state = (uint8_t)(phrase_state | (phrase_count ? 4u : 0u));
+        ui_phrase_state = (uint8_t)(phrase_state | (phrase_count ? 4u : 0u)
+                                    | (phrase_full ? 8u : 0u));
+        ui_phrase_timer = phrase_timer;
+        ui_phrase_layer = phrase_color;
+        ui_phrase_overlay = phrase_overlay;
         ui_instrument = selected_instrument;
         ui_chord_voice = chord_voice;
         ui_chord_layout = chord_layout;
@@ -7150,6 +7700,28 @@ int app_expect(const char *what, int *got)
     if (text_is(what, "phrase_state")) { *got = phrase_state; return 1; }
     if (text_is(what, "phrase_count")) { *got = phrase_count; return 1; }
     if (text_is(what, "phrase_held")) { *got = (int)phrase_held; return 1; }
+    if (text_is(what, "phrase_full")) { *got = phrase_full; return 1; }
+    if (text_is(what, "phrase_layer")) { *got = (int)phrase_layer(selected_instrument); return 1; }
+    if (text_is(what, "phrase_layers")) {
+        *got = 0;
+        for (uint32_t i = 0; i < PHRASE_LAYERS; i++)
+            if (phrase_layers[i])
+                (*got)++;
+        return 1;
+    }
+    if (text_is(what, "phrase_remove_confirm")) { *got = phrase_remove_confirm; return 1; }
+    if (text_is(what, "phrase_warning")) {
+        *got = (int32_t)(phrase_warning_until - plat_ms()) > 0 ? phrase_warning_message : 0;
+        return 1;
+    }
+    if (text_is(what, "phrase_exporting")) { *got = phrase_exporting; return 1; }
+#ifdef PLAT_HOST
+    if (text_is(what, "phrase_played_instruments")) { *got = (int)phrase_played_instruments; return 1; }
+    if (text_is(what, "phrase_played_keys")) { *got = (int)phrase_played_keys; return 1; }
+    if (text_is(what, "phrase_overlaps")) { *got = (int)phrase_overlaps; return 1; }
+    if (text_is(what, "phrase_wrap_held")) { *got = (int)phrase_wrap_held; return 1; }
+    if (text_is(what, "phrase_wraps")) { *got = (int)phrase_wraps; return 1; }
+#endif
     if (text_is(what, "cs80_preset")) {
         *got = cs80_preset;
         return 1;
@@ -7238,9 +7810,13 @@ int app_expect(const char *what, int *got)
     }
     if (text_is(what, "chord_piano_keys")) {
         uint32_t keys = 0u;
-        for (uint32_t i = 0; i < PIANO_VOICES; i++)
-            if (piano[i].key)
-                keys |= 1u << (piano[i].key - 1u);
+        for (uint32_t i = 0; i < PIANO_VOICES; i++) {
+            uint32_t slot = piano[i].key ? piano[i].key - 1u : LIVE_KEY_SLOTS;
+            if (slot < NKEYS)
+                keys |= 1u << slot;
+            else if (slot < LIVE_KEY_SLOTS && phrase_active_key[slot - NKEYS])
+                keys |= 1u << (phrase_active_key[slot - NKEYS] - 1u);
+        }
         *got = (int)keys;
         return 1;
     }

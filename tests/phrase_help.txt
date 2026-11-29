@@ -1,0 +1,20 @@
+# Main help keeps the loop running and records releases while help is open.
+wait 4500
+tap REC
+key 7 down 100
+wait 100
+tap GLO
+key 7 up
+wait 100
+expect phrase_count 2
+wait 350
+tap GLO
+tap REC
+expect phrase_state 2
+tap GLO
+wait 17000
+expect main_help 1
+expect phrase_wraps >0
+tap GLO
+tap REC
+expect phrase_held 0

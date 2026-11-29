@@ -5,6 +5,44 @@ Add an entry here whenever a new build is saved.
 For every future session handoff, remind the next session to save test packages in this `builds` folder with the
 next available number, check before copying to avoid overwriting, and update these notes.
 
+## 061
+- Local `0.34-test061` changes REC to continuous recording into the selected instrument's layer, with a fixed
+  16-second loop. Switching instruments no longer requires another REC press; recording continues across loop
+  passes. REC pauses/resumes recording while playback continues, and HOME stops the loop.
+- All 77 host scenarios and the FM-1 target build passed, including switching back to a previously recorded
+  instrument and hearing newly added notes on a later pass. The user says "Good"; detailed hardware test results
+  have not been recorded.
+- Device image 482,448 B; RAM .data+.bss 68,276 / 98,304 B; pool 216,676 / 344,064 B; package 614,938 B;
+  identity `FM-1_1981003400`; build ID `32AC64B1`; package SHA-256
+  `E4B7674C1B9EE454780614D0F44837256F0907F903D3C96CDBEAE328ACC77471`.
+
+## 060
+- Local `0.34-test060` adds four instrument layers, a colour-coded recording timer, a fifth-sound warning,
+  confirmed layer removal, named conversion to editable songs, and main-screen GLO help. Recording and looping
+  continue while main help is open.
+- All 75 host scenarios and the FM-1 target build passed. The timer was measured at 25 pixels high and no more
+  than 25 pixels wide; the warning screenshot was checked. The user reported that adding a second layer did not
+  work as expected; build 061 replaces its REC workflow.
+- Device image 481,792 B; RAM .data+.bss 68,260 / 98,304 B; pool 216,676 / 344,064 B; package 614,938 B;
+  identity `FM-1_1981003400`; build ID `573A911A`; package SHA-256
+  `BE9C532A2C10B9697F07D56D18FABDBA08587871778B8C88174DA93B266CB921`.
+
+## 059
+- Intermediate `0.34-test059` implements the layer, timer, warning, removal, conversion and help features, but
+  does not keep the phrase running while main-screen help is open. Superseded by build 060; not hardware-tested.
+- Device image 481,552 B; RAM .data+.bss 68,260 / 98,304 B; pool 216,676 / 344,064 B; package 614,938 B;
+  identity `FM-1_1981003400`; build ID `EF042553`; package SHA-256
+  `BBF697E15F927805187029F6B70D4AD5608B5EAFC7092AC9852266BC3B51B938`.
+
+## 058
+- Local `0.34-test058` adds main-screen phrase overdubbing: hold REC while looping to start or finish a layer,
+  with separate recorded voices so instruments can overlap on the same key. Tap REC stops/restarts; EDIT+REC clears.
+- All 69 host scenarios and the FM-1 target build passed, including overdub, loop-boundary and capacity checks.
+  Hardware testing is pending.
+- Device image 478,512 B; RAM .data+.bss 68,260 / 98,304 B; pool 216,676 / 344,064 B; package 614,938 B;
+  identity `FM-1_1981003400`; build ID `6105EB48`; package SHA-256
+  `09BA48EDE65766272628DFA4EC8B405C63BA747BB2D63654CF23B859F126AD07`.
+
 ## 057
 - Local `0.34-test057` adds a larger-text Playback selector and an instrument-coloured waterfall for sounded
   saved-song notes. The song list returns when playback stops.

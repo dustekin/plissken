@@ -1,0 +1,9 @@
+# The timer advances through both single- and double-digit seconds.
+wait 4500
+tap REC
+wait 100
+shot phrase_timer_1.png
+wait 9000
+shot phrase_timer_10.png
+wait 7000
+expect phrase_state 1

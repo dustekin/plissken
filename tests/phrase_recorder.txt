@@ -23,11 +23,13 @@ wait 2500
 wavstop
 expect peak_db_min -30
 tap REC
+expect phrase_state 3
+tap HOME
 expect phrase_state 0
 expect phrase_held 0
 expect phrase_count 4
 tap REC
-expect phrase_state 2
+expect phrase_state 3
 press EDIT
 tap REC
 release EDIT

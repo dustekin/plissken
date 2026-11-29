@@ -98,3 +98,15 @@ spin PRESET 15
 tap SEQ
 expect seq_note 54
 tap HOME
+# Export also refuses to overwrite a saved song when all user slots are full.
+tap REC
+tapkey 7
+wait 300
+tap REC
+press EDIT
+tap SAVE
+release EDIT
+expect phrase_warning 3
+expect phrase_exporting 0
+expect phrase_count 2
+expect seq_saved 19

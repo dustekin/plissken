@@ -1,0 +1,78 @@
+# A full phrase reports its capacity and retains complete notes.
+wait 4500
+tap REC
+tapkey 0
+tapkey 0
+tapkey 0
+tapkey 0
+tapkey 0
+tapkey 0
+tapkey 0
+tapkey 0
+tapkey 0
+tapkey 0
+tapkey 0
+tapkey 0
+tapkey 0
+tapkey 0
+tapkey 0
+tapkey 0
+tapkey 0
+tapkey 0
+tapkey 0
+tapkey 0
+tapkey 0
+tapkey 0
+tapkey 0
+tapkey 0
+tapkey 0
+tapkey 0
+tapkey 0
+tapkey 0
+tapkey 0
+tapkey 0
+tapkey 0
+tapkey 0
+tapkey 0
+tapkey 0
+tapkey 0
+tapkey 0
+tapkey 0
+tapkey 0
+tapkey 0
+tapkey 0
+tapkey 0
+tapkey 0
+tapkey 0
+tapkey 0
+tapkey 0
+tapkey 0
+tapkey 0
+tapkey 0
+tapkey 0
+tapkey 0
+tapkey 0
+tapkey 0
+tapkey 0
+tapkey 0
+tapkey 0
+tapkey 0
+tapkey 0
+tapkey 0
+tapkey 0
+tapkey 0
+tapkey 0
+tapkey 0
+tapkey 0
+tapkey 0
+tapkey 0
+expect phrase_full 1
+expect phrase_count 128
+tap REC
+expect phrase_state 2
+expect phrase_count 128
+press EDIT
+tap REC
+release EDIT
+expect phrase_full 0
+expect phrase_count 0

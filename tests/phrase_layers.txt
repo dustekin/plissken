@@ -1,0 +1,66 @@
+# Four instruments occupy stable colour slots; a fifth is refused until a layer is removed.
+wait 4500
+tap REC
+shot phrase_timer.png
+tapkey 7
+wait 300
+tap REC
+expect phrase_layers 1
+expect phrase_layer 0
+press REC
+wait 500
+release REC
+turn SELECT 1
+tapkey 5
+turn SELECT 1
+tapkey 6
+turn SELECT 1
+tapkey 8
+expect phrase_layers 4
+expect phrase_layer 3
+turn SELECT 1
+tapkey 9
+expect phrase_warning 1
+wait 260
+shot phrase_too_many.png
+expect phrase_layers 4
+press REC
+wait 500
+release REC
+expect phrase_state 2
+press REC
+wait 500
+release REC
+expect phrase_state 2
+expect phrase_warning 1
+turn SELECT -4
+expect phrase_layer 0
+press REC
+wait 500
+release REC
+tapkey 4
+press EDIT
+tap SEL
+release EDIT
+expect phrase_remove_confirm 1
+tap HOME
+expect phrase_remove_confirm 0
+expect phrase_layers 4
+press EDIT
+tap SEL
+release EDIT
+tap SEL
+expect phrase_layers 3
+expect phrase_layer -1
+expect phrase_state 3
+turn SELECT 4
+tapkey 9
+expect phrase_layers 4
+expect phrase_layer 0
+press REC
+wait 500
+release REC
+press EDIT
+tap REC
+release EDIT
+expect phrase_layers 0

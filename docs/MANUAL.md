@@ -19,7 +19,7 @@ piano chords and notes, a Pro One-style line, simple guitar power chords, electr
 | SEQ | Open the visual sequencer editor |
 | EDIT (tap) | Enter Groovebox; exit again with EDIT or HOME |
 | FX / SEL | FX cycles the selected sound's effect setting; SEL steps through guitar modes, bass, CS-80 and CHORD variants |
-| REC | Record, loop and replay a live phrase; EDIT + REC clears it |
+| REC | Tap to start or pause recording while looping; EDIT + REC clears the phrase |
 | OCT− / OCT+ | Shift the selected pitched keyboard sound down or up an octave, within −2 to +2 |
 | EDIT + K1 | Set tempo from 70 to 140 BPM |
 | K1–K3 (LM-1 selected) | Choose chorus, reverb and compression presets: 0 off, 1–3 on |
@@ -33,6 +33,34 @@ piano chords and notes, a Pro One-style line, simple guitar power chords, electr
 
 The CS-80-inspired patches use velocity-sensitive brightness and a gradual filter decay. CS-50 modulation bends
 both oscillators together. These remain simplified sounds, not full Yamaha CS-50 or CS-80 emulations.
+
+## Live phrase recorder
+
+On the main screen, tap REC to start recording. Play and switch instruments freely: each instrument has its own
+layer, up to four, and selecting a previously used instrument adds notes to that same layer. The loop is fixed at
+16 seconds; the first pass begins playing back after 16 seconds, while recording continues on later passes. New
+notes join the loop after they are released. Tap REC to pause recording while the loop keeps playing; if the first
+pass is still underway, playback starts immediately with the same 16-second length. Tap REC again to resume
+recording. HOME stops the loop; REC restarts it with recording enabled. The timer replaces JC's face during
+recording or looping, counts from 1 to 16 and restarts each pass. Its blue, green, pink or orange
+colour identifies the selected layer, or the next available layer for a new instrument. A fifth sound is refused
+with a flashing warning.
+
+EDIT + REC clears the phrase. To remove a layer, select its instrument, press EDIT + SEL, then press SEL to confirm
+or HOME to cancel. Removing a layer frees its colour and note capacity for another instrument.
+
+The loop can hold 128 note-on/off events (up to 64 notes) across all layers.
+`FULL` indicates that additional notes cannot be recorded. Notes held longer than a loop are capped just short
+of one loop. Recorded notes retain their instrument, octave and velocity, but not individual sound variants or
+control settings. The phrase is stored only in RAM and is lost on reboot.
+
+EDIT + SAVE finishes the current recording or overdub and converts it to a new named user song. Enter its name
+using PRESET and ALGO, then press SAVE; HOME or SEQ cancels. The existing working sequence is not replaced.
+Conversion rounds note timings to the sequencer's sixteenth-note grid, chooses supported note durations and rounds
+the song length to full bars. Notes crossing the loop boundary are split. Velocity and per-note sound controls are
+not stored in the song; current instrument variants are used. Simultaneous pitched notes are spread across the four
+editable tracks. If they cannot fit, or there is no free user song slot, conversion is refused and the phrase
+remains available. The sequencer's five-voice playback limit and individual instrument voice limits still apply.
 
 ## Groovebox
 

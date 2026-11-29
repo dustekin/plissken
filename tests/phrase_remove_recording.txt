@@ -1,0 +1,23 @@
+# Removing a layer during the first pass retains other held notes and keeps recording.
+wait 4500
+tap REC
+key 7 down 100
+wait 100
+turn SELECT -1
+key 8 down 100
+wait 100
+turn SELECT 1
+press EDIT
+tap SEL
+release EDIT
+tap SEL
+expect phrase_state 1
+expect phrase_layers 1
+key 7 up
+key 8 up
+wait 100
+expect phrase_count 2
+tapkey 9
+expect phrase_state 1
+expect phrase_layers 2
+expect phrase_count 4

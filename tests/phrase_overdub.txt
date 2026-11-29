@@ -1,0 +1,55 @@
+# REC adds another instrument without stopping the existing loop.
+wait 4500
+tap REC
+key 7 down 100
+wait 1200
+key 7 up
+wait 100
+tap REC
+expect phrase_state 2
+expect phrase_count 2
+press REC
+wait 500
+release REC
+expect phrase_state 3
+turn SELECT -1
+key 7 down 100
+wait 250
+key 7 up
+press REC
+wait 500
+release REC
+expect phrase_state 2
+expect phrase_count 4
+wait 16500
+expect phrase_played_instruments 3
+expect phrase_overlaps >0
+press REC
+wait 500
+release REC
+key 4 down 100
+wait 1800
+tap REC
+expect phrase_state 2
+expect phrase_count 6
+tap HOME
+expect phrase_state 0
+expect phrase_held 0
+key 4 up
+tap REC
+expect phrase_state 3
+tapkey 6
+press EDIT
+tap REC
+release EDIT
+expect phrase_state 0
+expect phrase_count 0
+tap REC
+tapkey 7
+wait 300
+tap REC
+press EDIT
+tap REC
+release EDIT
+expect phrase_state 0
+expect phrase_count 0

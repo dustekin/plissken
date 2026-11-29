@@ -1,0 +1,52 @@
+# Export a recording to a new named song without replacing the working sequence.
+wait 4500
+tap SEQ
+tapkey 2
+expect seq_events 1
+tap HOME
+tap REC
+tapkey 7
+wait 300
+tap REC
+press REC
+wait 500
+release REC
+turn SELECT -1
+tapkey 8
+press REC
+wait 500
+release REC
+press EDIT
+tap SAVE
+release EDIT
+expect phrase_exporting 1
+tap HOME
+expect phrase_exporting 0
+expect phrase_count 4
+expect seq_saved 3
+press EDIT
+tap SAVE
+release EDIT
+expect phrase_exporting 1
+turn PRESET 1
+tap SAVE
+expect phrase_exporting 0
+expect seq_saved 4
+expect phrase_count 4
+tap SEQ
+expect seq_events 1
+tap HOME
+tap PLAY
+tapkey 0
+expect seq_events 2
+tap HOME
+reboot
+expect seq_saved 4
+wait 4500
+tap PLAY
+tapkey 0
+expect seq_events 2
+tap HOME
+tap PLAY
+tap PLAY
+expect seq_playing 1

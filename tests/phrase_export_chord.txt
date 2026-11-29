@@ -1,0 +1,22 @@
+# Simultaneous notes are kept on separately editable pitched tracks.
+wait 4500
+tap REC
+key 0 down 100
+key 4 down 100
+wait 250
+key 0 up
+key 4 up
+wait 300
+tap REC
+press EDIT
+tap SAVE
+release EDIT
+expect phrase_exporting 1
+turn PRESET 1
+tap SAVE
+tap PLAY
+tapkey 0
+expect seq_events 2
+expect seq_note 53
+turn PRESET 1
+expect seq_note 57
