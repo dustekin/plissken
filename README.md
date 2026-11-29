@@ -157,6 +157,7 @@ documented changes.
 
 | Version | Documented changes |
 | --- | --- |
+| **v0.34** | Per-note sequencer instrument switching, experimental Groovebox mode (EDIT on the Playback screen), a startup firmware warning, instrument-coloured Playback waterfall with larger-text song list, improved CS synths, and continuous multi-instrument phrase recording on the main screen (fixed 16-second loop, up to four layers). Identical to hardware-tested build 061; the versioned package has not been separately hardware-tested. |
 | **v0.32** | Dense sequencer editing with five-voice stealing, bar navigation and copy/paste, improved save and Playback controls, a shorter factory Escape opening, and saved-song safety fixes. Based on hardware-tested build 044; the versioned package has not been separately hardware-tested. |
 | **v0.31** | Lighter Escape Playback, five-voice Halloween and The FMog Playback, trimmed empty factory-song openings, and optimized JUNO/PRO rendering. The user reports the versioned package passed hardware testing. |
 | **v0.30** | Five-voice sequencer and bass-free Escape Playback with voice stealing; prioritized stealing for untouched factory songs; revised piano and bass arrangements; CHORD SPLIT and version help improvements. The user reports the local v0.30 package passed hardware testing. |
@@ -375,8 +376,8 @@ by `fm1-base`. Run commands from the repository root.
 # Normal FM-1 development package
 python3 base/tools/build.py .
 
-# Versioned v0.32 release package
-python3 base/tools/build.py . --release 0.32
+# Versioned v0.34 release package
+python3 base/tools/build.py . --release 0.34
 
 # Host simulator and scenario tests
 python3 base/tools/build.py . --host

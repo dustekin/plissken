@@ -5,6 +5,10 @@ Add an entry here whenever a new build is saved.
 For every future session handoff, remind the next session to save test packages in this `builds` folder with the
 next available number, check before copying to avoid overwriting, and update these notes.
 
+## Release v0.34
+- `build/plissken-0.34.fwsc` was built from build 061's source and is byte-identical to it (SHA-256
+  `E4B7674C1B9EE454780614D0F44837256F0907F903D3C96CDBEAE328ACC77471`). All 77 host scenarios passed.
+
 ## 061
 - Local `0.34-test061` changes REC to continuous recording into the selected instrument's layer, with a fixed
   16-second loop. Switching instruments no longer requires another REC press; recording continues across loop
