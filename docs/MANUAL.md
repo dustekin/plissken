@@ -31,6 +31,9 @@ piano chords and notes, a Pro One-style line, simple guitar power chords, electr
 | MASTER | Set output volume |
 | Piano keys | Play the selected sound; LM-1 maps keys cyclically to its 13 samples |
 
+The CS-80-inspired patches use velocity-sensitive brightness and a gradual filter decay. CS-50 modulation bends
+both oscillators together. These remain simplified sounds, not full Yamaha CS-50 or CS-80 emulations.
+
 ## Groovebox
 
 Groovebox is experimental and basic. Its patterns, transitions, controls, and mix are expected to evolve after
@@ -98,6 +101,8 @@ playable with their original drum lengths.
 Up to 16 user songs can be saved, plus the built-in Escape From Firmware, Halloween, and The FMog tracks. To play
 The FMog, press PLAY, turn PRESET to select it, then press PLAY again. Press EDIT or SEQ to open the selected song
 for editing. Pressing a piano key also opens it; that first key is only navigation and is not played or recorded.
+While a saved song plays, the Playback screen shows falling notes in the same instrument colours as Groovebox.
+Stopping returns to the song list.
 To delete a selected song, press REC, then REC again to confirm; HOME or SEQ cancels. Playback stops when the
 confirmation opens.
 Untouched original built-ins update automatically; edited built-ins are

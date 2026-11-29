@@ -84,6 +84,7 @@ typedef struct {
 static uint32_t trigger_piano(int32_t note, uint32_t duration, uint32_t velocity);
 static void stop_audio_voices(void);
 static void groove_visual_push(uint8_t instrument, uint8_t note);
+static void groove_draw_waterfall(void);
 static uint8_t groove_random_variation(void);
 
 typedef struct {
@@ -113,6 +114,7 @@ typedef struct {
     float filter_ic1[2];
     float filter_ic2[2];
     float filter_envelope;
+    float filter_decay;
     float velocity_gain;
     uint32_t age;
     uint32_t duration;
@@ -130,7 +132,7 @@ typedef struct {
     uint8_t cutoff;
     uint8_t resonance;
     uint8_t filter_env;
-    uint8_t filter_decay;
+    uint16_t filter_decay_ms;
     uint8_t attack_ms;
     uint16_t release_ms;
     uint8_t sustain;
@@ -570,16 +572,16 @@ static const uint8_t chord_instruments[5] = {1u, 0u, 6u, 2u, 3u};
 static const uint32_t live_release[TRACKS] = {3000u, 3000u, 600u, 900u, 700u, 0u, 1400u};
 /* Original, compact patch recipes; the names identify broad timbral inspirations. */
 static const cs80_patch_t cs80_patches[CS80_PATCHES] = {
-    {"CS80 TYRELL",      {-1, 0},  3, {2, 1}, {44, 50}, 76, 28, 72, 254, 18, 180, 96, {72, 28, 62, 92}, 0.80f},
-    {"CS80 RAINDROPS",   { 0, 1}, -4, {1, 2}, {32, 54}, 92, 12, 24, 252,  4, 240, 82, {88, 14, 54, 88}, 0.85f},
+    {"CS80 TYRELL",      {-1, 0},  3, {2, 1}, {44, 50}, 76, 28, 72, 510, 18, 180, 96, {72, 28, 62, 92}, 0.80f},
+    {"CS80 RAINDROPS",   { 0, 1}, -4, {1, 2}, {32, 54}, 92, 12, 24, 380,  4, 240, 82, {88, 14, 54, 88}, 0.85f},
     {"CS80 AFRICA",      {-1, 0},  6, {2, 0}, {46, 50}, 68, 34, 64, 250, 22, 160, 90, {62, 34, 72, 96}, 1.40f},
-    {"CS80 BR BLUES",    {-1, 0}, -2, {0, 2}, {50, 42}, 62, 42, 48, 253, 12, 220, 92, {56, 42, 64, 94}, 1.20f},
-    {"CS80 BR STRINGS",  { 0, 0},  8, {2, 1}, {42, 58}, 78, 20, 54, 254, 70, 260, 88, {74, 20, 58, 90}, 1.25f},
-    {"CS80 ROSANNA",     {-1, 0},  5, {0, 1}, {50, 38}, 70, 38, 60, 251,  8, 180, 96, {66, 38, 58, 92}, 0.67f},
-    {"CS80 BILLIE JEAN", {-1, 0}, -3, {1, 0}, {34, 50}, 58, 24, 36, 254,  5, 120, 94, {54, 24, 46, 96}, 0.57f},
-    {"CS80 END TITLES",  {-1, 0},  4, {2, 2}, {44, 56}, 72, 18, 42, 255, 95, 360, 84, {68, 18, 64, 90}, 2.40f},
-    {"CS80 BLADE BRASS", {-1, 0}, -6, {0, 2}, {50, 34}, 84, 52, 92, 248,  6, 200, 90, {82, 52, 72, 94}, 1.27f},
-    {"CS80 CHARIOTS",    {-1, 0},  2, {2, 1}, {42, 52}, 80, 32, 82, 252, 38, 300, 88, {78, 32, 62, 92}, 0.86f}
+    {"CS80 BR BLUES",    {-1, 0}, -2, {0, 2}, {50, 42}, 62, 42, 48, 445, 12, 220, 92, {56, 42, 64, 94}, 1.20f},
+    {"CS80 BR STRINGS",  { 0, 0},  8, {2, 1}, {42, 58}, 78, 20, 54, 510, 70, 260, 88, {74, 20, 58, 90}, 1.25f},
+    {"CS80 ROSANNA",     {-1, 0},  5, {0, 1}, {50, 38}, 70, 38, 60, 315,  8, 180, 96, {66, 38, 58, 92}, 0.67f},
+    {"CS80 BILLIE JEAN", {-1, 0}, -3, {1, 0}, {34, 50}, 58, 24, 36, 510,  5, 120, 94, {54, 24, 46, 96}, 0.57f},
+    {"CS80 END TITLES",  {-1, 0},  4, {2, 2}, {44, 56}, 72, 18, 42, 575, 95, 360, 84, {68, 18, 64, 90}, 2.40f},
+    {"CS80 BLADE BRASS", {-1, 0}, -6, {0, 2}, {50, 34}, 84, 52, 92, 120,  6, 200, 90, {82, 52, 72, 94}, 1.27f},
+    {"CS80 CHARIOTS",    {-1, 0},  2, {2, 1}, {42, 52}, 80, 32, 82, 380, 38, 300, 88, {78, 32, 62, 92}, 0.86f}
 };
 static const int8_t pro_pattern[16] = {0, -1, 7, -1, 3, -1, 10, -1, 0, -1, 7, -1, 5, -1, 3, -1};
 static const int8_t bass_pattern[16] = {0, -1, -1, 0, -1, -1, 7, -1, 0, -1, -1, 3, -1, -1, 7, -1};
@@ -656,6 +658,7 @@ static uint32_t trigger_cs80(int32_t note, uint32_t duration, uint8_t patch_inde
     cs80[pick].filter_ic1[0] = cs80[pick].filter_ic1[1] = 0.0f;
     cs80[pick].filter_ic2[0] = cs80[pick].filter_ic2[1] = 0.0f;
     cs80[pick].filter_envelope = 1.0f;
+    cs80[pick].filter_decay = 1.0f - 1000.0f / (SAMPLE_RATE * (float)patch->filter_decay_ms);
     cs80[pick].velocity_gain = 1.0f;
     cs80[pick].age = 0u;
     cs80[pick].duration = duration;
@@ -1995,6 +1998,8 @@ static void sequence_trigger_event(uint32_t event)
                             variant < 5u ? variant : 0u);
         break;
     }
+    if (sequence_audio_from_saved)
+        groove_visual_push(instrument, note);
 }
 
 typedef struct {
@@ -2886,11 +2891,11 @@ static float cs50_voice(voice_t *voice, float level, const uint8_t controls[4])
     voice->phase += increment;
     if (voice->phase >= 1.0f)
         voice->phase -= 1.0f;
-    voice->phase2 += voice->increment * 1.005f;
+    voice->phase2 += increment * 1.005f;
     if (voice->phase2 >= 1.0f)
         voice->phase2 -= 1.0f;
     x = bandlimited_saw(voice->phase, increment) * 0.55f
-      + bandlimited_pulse(voice->phase2, voice->increment * 1.005f, 0.38f) * 0.4f;
+      + bandlimited_pulse(voice->phase2, increment * 1.005f, 0.38f) * 0.4f;
     voice->envelope *= 0.99985f;
     voice->envelope2 *= 0.99992f;
     cutoff = 0.045f + 0.2f * voice->envelope + 0.04f * (float)controls[0]
@@ -2929,6 +2934,7 @@ static float cs80_voice(cs80_voice_t *voice, float level, const uint8_t controls
         amp *= (float)(voice->duration - voice->age) / (float)release_samples;
 
     cutoff = (float)patch->cutoff + (float)((int32_t)controls[0] - (int32_t)patch->controls[0]);
+    cutoff += 15.0f * (voice->velocity_gain - 1.0f);
     cutoff += (float)patch->filter_env * (1.0f / 127.0f) * voice->filter_envelope * 48.0f;
     if (cutoff < 0.0f)
         cutoff = 0.0f;
@@ -2941,7 +2947,7 @@ static float cs80_voice(cs80_voice_t *voice, float level, const uint8_t controls
     if (resonance > 127.0f)
         resonance = 127.0f;
     resonance = 2.0f - 1.65f * resonance * (1.0f / 127.0f);
-    voice->filter_envelope *= 0.96f + 0.00015f * (float)patch->filter_decay;
+    voice->filter_envelope *= voice->filter_decay;
 
     for (channel_index = 0u; channel_index < 2u; channel_index++) {
         float increment = voice->increment[channel_index];
@@ -3827,16 +3833,19 @@ static void all_notes_off(void)
 
 static void groove_enter(void)
 {
+    uint32_t lock = plat_lock();
     groove_saved_tempo = requested_tempo;
     if (selected_instrument == 5u)
         selected_instrument = 0u;
+    sequence_playing = 0u;
     groove_active = 1u;
     groove_playing = 1u;
     groove_audio_started = 0u;
+    groove_visual_count = groove_visual_write = 0u;
+    plat_unlock(lock);
     groove_bar_count = 0u;
     groove_style_changed();
     sequence_audio_steal_limit = GROOVE_VOICES;
-    groove_visual_count = groove_visual_write = 0u;
     groove_transpose = 0u;
     groove_fill = 0u;
     groove_last_note = 0u;
@@ -3847,7 +3856,6 @@ static void groove_enter(void)
 #ifdef PLAT_HOST
     groove_mix_peak = 0.0f;
 #endif
-    sequence_playing = 0u;
     requested_play = requested_seq = requested_escape_play = 0u;
     arp_stop();
     phrase_abort();
@@ -4295,6 +4303,11 @@ static void sequence_start(uint8_t from_playback)
     sequence_playback_tempo = source->header.tempo;
     sequence_stop_requested = 0u;
     sequence_audio_stealing = 1u;
+    if (from_playback) {
+        uint32_t lock = plat_lock();
+        groove_visual_count = groove_visual_write = 0u;
+        plat_unlock(lock);
+    }
     sequence_playing = 1u;
 }
 
@@ -6340,35 +6353,37 @@ static void sequence_draw_playback(void)
             selected_ordinal = total;
         total++;
     }
-    first = selected_ordinal > 4u ? selected_ordinal - 4u : 0u;
-    if (first + 8u > total)
-        first = total > 8u ? total - 8u : 0u;
+    first = selected_ordinal > 2u ? selected_ordinal - 2u : 0u;
+    if (first + 5u > total)
+        first = total > 5u ? total - 5u : 0u;
     cv_begin(240, 144, C_BLACK);
-    draw_text(82, 6, "PLAYBACK MODE", C_WHITE);
+    if (sequence_playing)
+        groove_draw_waterfall();
+    cv_rect(0, 0, 240, 28, C_BLACK);
+    cv_text(8, 4, &FONT_M, "PLAYBACK", C_WHITE);
+    cv_text(174, 8, &FONT_S, sequence_playing ? "PLAY" : "STOP",
+            sequence_playing ? C_HI : C_GRAY);
     if (!sequence_slot_count) {
-        draw_text(38, 56, "NO SAVED TRACKS", C_GRAY);
-    } else {
-        draw_text(18, 22, sequence_playing ? "PLAYING" : "PRESET: CHOOSE A TRACK", C_GRAY);
+        cv_text(18, 55, &FONT_S, "NO SAVED TRACKS", C_GRAY);
+    } else if (!sequence_playing) {
         for (uint32_t i = 0, ordinal = 0; i < SEQUENCE_SLOTS; i++) {
             if (!sequence_slots[i].used)
                 continue;
-            if (ordinal >= first && ordinal < first + 8u) {
-                int32_t y = 31 + (int32_t)(ordinal - first) * 14;
+            if (ordinal >= first && ordinal < first + 5u) {
+                int32_t y = 35 + (int32_t)(ordinal - first) * 20;
                 if (i == sequence_selected_slot)
-                    cv_rect(12, y - 1, 210, 14, RGB(70, 70, 90));
-                draw_text(18, y, sequence_slot_name(i),
-                          i == sequence_selected_slot ? C_WHITE : C_GRAY);
+                    cv_rect(8, y - 1, 224, 18, RGB(70, 70, 90));
+                cv_text(14, y, &FONT_S, sequence_slot_name(i),
+                        i == sequence_selected_slot ? C_WHITE : C_GRAY);
             }
             ordinal++;
         }
     }
-    if (sequence_warning && ((plat_ms() / 250u) & 1u) == 0u)
-        draw_text(48, 120, sequence_warning == 5u ? "NO SAVED TRACKS"
-                  : sequence_warning == 6u ? "DELETE FAILED"
-                  : sequence_warning == 7u ? "BUILT-IN SAVE FAILED" : "TRACK LOAD FAILED",
-                  RGB(255, 45, 45));
     cv_blit(0, 0);
     cv_begin(240, 96, C_BLACK);
+    if (sequence_slot_count && sequence_selected_slot < SEQUENCE_SLOTS)
+        cv_text(8, 4, &FONT_S, sequence_playing ? sequence_slot_name(sequence_selected_slot)
+                : "PRESET: CHOOSE TRACK", C_WHITE);
     if (sequence_audio_events && sequence_selected_slot == SEQUENCE_USER_SLOTS) {
         char cpu_text[] = "PEAK CPU 000%";
         char xrun_text[] = "XRUN 000";
@@ -6384,12 +6399,19 @@ static void sequence_draw_playback(void)
         xrun_text[5] = (char)('0' + xruns / 100u);
         xrun_text[6] = (char)('0' + (xruns / 10u) % 10u);
         xrun_text[7] = (char)('0' + xruns % 10u);
-        draw_text(6, 42, cpu_text, C_GRAY);
-        draw_text(145, 42, xrun_text, C_GRAY);
+        draw_text(8, 25, cpu_text, C_GRAY);
+        draw_text(145, 25, xrun_text, C_GRAY);
+    } else {
+        cv_text(8, 24, &FONT_S, "EDIT: GROOVEBOX", C_GRAY);
     }
-    draw_text(6, 70, "PLAY START/STOP  REC DELETE", C_HI);
-    draw_text(6, 82, "EDIT: GROOVEBOX  SEQ/KEY: EDIT", C_GRAY);
-    draw_text(180, 70, "GLO: HELP", C_HI);
+    cv_text(8, 46, &FONT_S, "PLAY: START/STOP  REC: DELETE", C_HI);
+    if (sequence_warning && ((plat_ms() / 250u) & 1u) == 0u)
+        cv_text(8, 68, &FONT_S, sequence_warning == 5u ? "NO SAVED TRACKS"
+                : sequence_warning == 6u ? "DELETE FAILED"
+                : sequence_warning == 7u ? "BUILT-IN SAVE FAILED" : "TRACK LOAD FAILED",
+                RGB(255, 45, 45));
+    else
+        cv_text(8, 68, &FONT_S, "SEQ/KEY: EDIT  GLO: HELP", C_GRAY);
     cv_blit(0, 144);
 }
 
@@ -6407,18 +6429,21 @@ static uint16_t groove_waterfall_color(uint8_t instrument)
     return sequence_instrument_colors[instrument < INSTRUMENTS ? instrument : 0u];
 }
 
-static void groove_draw(void)
+static void groove_draw_waterfall(void)
 {
-    static const char *const style_names[GROOVE_STYLES] = {"ACTION", "HORROR"};
+    groove_visual_event_t events[GROOVE_VISUAL_EVENTS];
+    uint16_t count, write;
     uint32_t now = plat_ms();
-    char text[32];
-    int32_t tempo;
-    cv_begin(240, 144, C_BLACK);
+    uint32_t lock = plat_lock();
+    count = groove_visual_count;
+    write = groove_visual_write;
+    for (uint32_t i = 0u; i < count; i++)
+        events[i] = groove_visual[(write + GROOVE_VISUAL_EVENTS - count + i)
+                                  % GROOVE_VISUAL_EVENTS];
+    plat_unlock(lock);
     cv_line(8, 138, 232, 138, C_DIM);
-    for (uint32_t i = 0u; i < groove_visual_count; i++) {
-        const groove_visual_event_t *event =
-            &groove_visual[(groove_visual_write + GROOVE_VISUAL_EVENTS - groove_visual_count + i)
-                           % GROOVE_VISUAL_EVENTS];
+    for (uint32_t i = 0u; i < count; i++) {
+        const groove_visual_event_t *event = &events[i];
         uint32_t age = now - event->born;
         int32_t x, y, length;
         if (age > 1800u)
@@ -6431,6 +6456,15 @@ static void groove_draw(void)
             cv_rect(x + 1, y - 7, 3, 6,
                     dim_color(groove_waterfall_color(event->instrument), 35u));
     }
+}
+
+static void groove_draw(void)
+{
+    static const char *const style_names[GROOVE_STYLES] = {"ACTION", "HORROR"};
+    char text[32];
+    int32_t tempo;
+    cv_begin(240, 144, C_BLACK);
+    groove_draw_waterfall();
     draw_text(8, 6, style_names[groove_style], C_WHITE);
     draw_text(188, 6, groove_playing ? "PLAY" : "STOP", groove_playing ? C_HI : C_GRAY);
     cv_blit(0, 0);
@@ -6566,7 +6600,8 @@ void app_frame(void)
             sequence_notice = SEQUENCE_NOTICE_NONE;
             ui_drawn = 0u;
         }
-        if (!ui_drawn || now - sequence_last_draw >= 100u) {
+        if (!ui_drawn || now - sequence_last_draw >=
+            (sequence_screen == SCREEN_PLAYBACK && sequence_playing ? 66u : 100u)) {
             if (sequence_screen == SCREEN_SEQUENCE)
                 sequence_draw();
             else if (sequence_screen == SCREEN_HELP)
@@ -6810,6 +6845,18 @@ int app_expect(const char *what, int *got)
     }
     if (text_is(what, "groove_visual_count")) {
         *got = groove_visual_count;
+        return 1;
+    }
+    if (text_is(what, "playback_visual_count")) {
+        *got = sequence_audio_from_saved ? groove_visual_count : 0;
+        return 1;
+    }
+    if (text_is(what, "cs80_filter_envelope_milli")) {
+        float envelope = 0.0f;
+        for (uint32_t i = 0u; i < CS80_VOICES; i++)
+            if (cs80[i].active && cs80[i].filter_envelope > envelope)
+                envelope = cs80[i].filter_envelope;
+        *got = (int)(envelope * 1000.0f);
         return 1;
     }
     if (text_is(what, "groove_swing")) {

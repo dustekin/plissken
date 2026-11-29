@@ -1,0 +1,22 @@
+# The factory playback overlay animates sounded notes and restarts without stale events.
+wait 4500
+tap PLAY
+wait 100
+shot playback_selector.png
+tap PLAY
+wait 800
+expect playback_visual_count >0
+shot playback_waterfall.png
+tap PLAY
+expect seq_playing 0
+turn PRESET 1
+tap PLAY
+wait 800
+expect playback_visual_count >0
+shot playback_waterfall_halloween.png
+tap PLAY
+tap PLAY
+wait 800
+expect playback_visual_count >0
+tap SEQ
+expect seq_playing 0

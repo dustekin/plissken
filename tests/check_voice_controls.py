@@ -18,7 +18,7 @@ def samples(path):
 
 def render(host, directory, track, knob, enabled):
     setting = 3 if enabled else -3
-    script = (f"wait 2000\nexpect solo{track} {1 << track}\n"
+    script = (f"wait 4500\nexpect solo{track} {1 << track}\n"
               f"turn SELECT {track - 1}\nturn K{knob} {setting}\n"
               f"expect fx{knob} {3 if enabled else 0}\n")
     script += "wav audio.wav\nkey 7 down 100\nwait 1000\nkey 7 up\nwait 1000\nwavstop\n"

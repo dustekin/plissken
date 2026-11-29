@@ -5,6 +5,17 @@ Add an entry here whenever a new build is saved.
 For every future session handoff, remind the next session to save test packages in this `builds` folder with the
 next available number, check before copying to avoid overwriting, and update these notes.
 
+## 057
+- Local `0.34-test057` adds a larger-text Playback selector and an instrument-coloured waterfall for sounded
+  saved-song notes. The song list returns when playback stops.
+- CS-80-inspired patches have longer filter sweeps and velocity-sensitive brightness; CS-50 modulation now
+  affects both oscillators. CS-1 and the owner's RJD2 CS-80 samples were references, not embedded material.
+- All 66 host scenarios, focused audio checks, and the FM-1 target build passed. The user reports that build 057
+  works good; detailed sound-balance and display/audio performance measurements have not been recorded.
+- Device image 477,136 B; RAM .data+.bss 66,436 / 98,304 B; pool 216,676 / 344,064 B; package 614,938 B;
+  identity `FM-1_1981003400`; build ID `E0600116`; package SHA-256
+  `EFB501EFDD6EE0030ECE5169BD8B476105C793BBDAA447A2F3F21C19111D9673`.
+
 ## 056
 - Local `0.34-test056` is the finalized startup-warning preview candidate. It displays the `vancleef2.png`
   portrait at 48x48 in orange shades, fits the requested wording without crossing the portrait, highlights

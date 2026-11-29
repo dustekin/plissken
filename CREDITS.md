@@ -26,6 +26,8 @@ release.
   twochannels ([GPL-3.0-only](https://github.com/twochannels/CS-1)); no CS-1 code or preset data was copied.
   The patch names are user-requested timbral targets, not claims of exact preset recreation. This is not a full
   CS-80 emulation.
+- The project owner supplied RJD2's **Grails for All: The Ultimate CS80 Sample Pack** as a listening reference for
+  the CS-80-inspired sounds. These samples are not incorporated or distributed in Plissken.
 - **JAZZY** ([JazzyRhythmer/Jazzy](https://github.com/JazzyRhythmer/Jazzy)) was reviewed on 2026-11-11 as a design
   reference only. Its firmware is `GPL-3.0-only` (Felucca fork with ported GPL, MIT and MPL-2.0 parts), and its LXR
   preset bank and Amen/Think break recordings state that redistribution rights are not cleared. Nothing was copied.

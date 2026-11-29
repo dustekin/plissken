@@ -41,10 +41,10 @@ def tone_amplitude(samples, note):
     return 2.0 * math.sqrt(max(0.0, power)) / window_sum
 
 
-def render(host, directory, patch, control=None):
+def render(host, directory, patch, control=None, velocity=100):
     scenario = directory / "cs80_render.txt"
     script = (
-        "wait 2000\n"
+        "wait 4500\n"
         "turn SELECT 5\n"
         "expect instrument 6\n"
         f"turn PRESET {patch}\n"
@@ -56,8 +56,8 @@ def render(host, directory, patch, control=None):
         knob, delta, expected = control
         script += f"turn K{knob} {delta}\nexpect fx{knob} {expected}\n"
     script += (
-        f"wav cs80_{patch}_{control[0] if control else 0}.wav\n"
-        "key 7 down 250\n"
+        f"wav cs80_{patch}_{control[0] if control else 0}_{velocity}.wav\n"
+        f"key 7 down {velocity} 0\n"
         "wait 250\n"
         "key 7 up\n"
         "wait 450\n"
@@ -71,7 +71,7 @@ def render(host, directory, patch, control=None):
     )
     if result.returncode:
         raise RuntimeError(f"CS-80 patch {patch} host render failed:\n{result.stdout}{result.stderr}")
-    path = directory / f"cs80_{patch}_{control[0] if control else 0}.wav"
+    path = directory / f"cs80_{patch}_{control[0] if control else 0}_{velocity}.wav"
     with wave.open(str(path), "rb") as wav:
         if (wav.getframerate(), wav.getnchannels(), wav.getsampwidth()) != (RATE, 2, 2):
             raise ValueError(f"{path}: expected 44.1 kHz, 16-bit stereo audio")
@@ -82,7 +82,7 @@ def render(host, directory, patch, control=None):
 def render_chord(host, directory):
     scenario = directory / "cs80_chord.txt"
     scenario.write_text(
-        "wait 2000\n"
+        "wait 4500\n"
         "turn SELECT 5\n"
         "turn PRESET 1\n"
         "wav cs80_chord.wav\n"
@@ -148,6 +148,21 @@ def main():
             print(f"CS-80 K{knob}: relative render difference={difference:.4f}")
             if difference < 0.005:
                 raise SystemExit(f"CS-80 K{knob} has no measurable effect")
+
+        soft = render(host, directory, 9, velocity=25)
+        loud = render(host, directory, 9, velocity=120)
+        count = min(len(soft), len(loud))
+        soft, loud = soft[:count], loud[:count]
+        soft_energy = sum(a * a for a in soft)
+        loud_energy = sum(b * b for b in loud)
+        if not soft_energy or not loud_energy:
+            raise SystemExit("CS-80 velocity test produced silent audio")
+        gain = sum(a * b for a, b in zip(soft, loud)) / soft_energy
+        difference = math.sqrt(sum((b - gain * a) ** 2 for a, b in zip(soft, loud))
+                               / loud_energy)
+        print(f"CS-80 velocity timbre difference after level matching={difference:.4f}")
+        if difference < 0.005:
+            raise SystemExit("CS-80 velocity changes level but not timbre")
 
 
 if __name__ == "__main__":

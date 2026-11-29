@@ -1,0 +1,11 @@
+# Blade Brass has a filter sweep lasting beyond the initial transient.
+wait 2000
+turn SELECT 5
+turn PRESET 9
+key 7 down 100 0
+wait 100
+expect cs80_filter_envelope_milli >200
+expect cs80_filter_envelope_milli <700
+wait 500
+expect cs80_filter_envelope_milli <50
+key 7 up

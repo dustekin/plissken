@@ -144,6 +144,8 @@ compact algorithms, not copied MIDI arrangements or embedded MP3 audio.
   chord layouts are available through their on-screen controls. In CHORD SPLIT, all keys play chords; F4–C5
   (keys 12–19, counting from zero) also select the chord type, while C#5–G5 retain the current type. The eight
   types are major, minor, sus2, sus4, dominant 7, major 7, minor 7, and diminished.
+- **CS-50/CS-80:** the simplified CS-80-inspired patches have velocity-sensitive brightness and gradual filter
+  sweeps; CS-50 modulation bends both oscillators together. These are not full Yamaha instrument emulations.
 - **LM-1:** thirteen drum samples are played from the keys or sequencer. Samples are one-shots and do not transpose.
 
 Sample provenance, licenses, and processing details are in [CREDITS.md](CREDITS.md).
@@ -205,12 +207,13 @@ names.
 
 ## Numbered internal builds
 
-There are 55 numbered packages in the current sequence, builds 002 through 056. Build 001 is not present in the
+There are 56 numbered packages in the current sequence, builds 002 through 057. Build 001 is not present in the
 builds folder. Hardware status is marked as **tested**, **not tested**, or **not recorded**; missing notes are not
 treated as evidence of a hardware test.
 
 | Build | Summary | FM-1 hardware status |
 | --- | --- | --- |
+| 057 | Adds a Playback note waterfall and larger text; improves CS-50 modulation and CS-80 filter response. | User reports it works good |
 | 056 | Uses the revised Van Cleef startup portrait, larger fitted warning text, and a two-second warning. | Tested; user reports hardware passed |
 | 055 | Adds a one-second orange startup warning with portrait while the startup chime continues. | Not tested |
 | 054 | Replaces the Horror transition run with a low semitone swell into a fifth. | Tested; user reports it works well |
@@ -337,10 +340,12 @@ steps depends on the time signature.
 
 1. Press **PLAY** on the main screen to open the saved-song selector.
 2. Turn **PRESET** to choose a song, then press **PLAY** to start or stop playback.
+   While a song plays, sounded notes fall in instrument colours; stopping returns to the larger-text song list.
 3. Press **REC** to request deletion, then **REC** again to confirm, or **HOME** or **SEQ** to cancel.
    Playback stops when the prompt opens. Deleting a built-in track restores it on the next boot.
-4. Press **EDIT** or **SEQ** to load the selected song into the SEQ editor. Pressing a piano key also opens the editor;
+4. Press **SEQ** to load the selected song into the SEQ editor. Pressing a piano key also opens the editor;
    that first key only navigates and does not play or insert its note. Use **SAVE** in the editor to write changes back.
+   **EDIT** instead opens Groovebox.
 5. Press **HOME** to leave Playback. **GLO** opens Playback help.
 
 ## Build and test

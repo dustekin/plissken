@@ -18,6 +18,7 @@ tap SAVE
 spin PRESET 1
 tap SAVE
 reboot
+wait 4500
 tap PLAY
 tap PLAY
 expect seq_stealing 1
@@ -25,3 +26,9 @@ expect hits1 4
 expect hits5 1
 expect seq_active_piano 4
 expect seq_active_drums 1
+expect playback_visual_count 5
+wait 100
+shot playback_waterfall_mixed.png
+tap PLAY
+tap PLAY
+expect playback_visual_count 5
