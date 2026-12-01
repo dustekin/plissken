@@ -1,0 +1,43 @@
+# Performance Mode isolates one live instrument, reports through host state, and leaves tap EDIT unchanged.
+wait 2000
+expect instrument 1
+press EDIT
+wait 2100
+release EDIT
+expect performance_mode 1
+expect performance_instrument 1
+expect playing 0
+tap GLO
+expect main_help 1
+spin SELECT 1
+spin SELECT 1
+spin SELECT 1
+spin SELECT 1
+spin SELECT 1
+spin SELECT 1
+expect seq_help_page 6
+tap GLO
+expect main_help 0
+expect performance_mode 1
+turn SELECT 1
+expect instrument 1
+expect performance_lock 1
+shot performance_lock.png
+turn PRESET 1
+turn ALGO 1
+expect instrument 1
+wait 2100
+expect performance_lock 0
+key 8 down 100
+wait 80
+expect live_hz >0
+key 8 up
+wait 100
+press EDIT
+wait 2100
+release EDIT
+expect performance_mode 0
+tap EDIT
+expect groove_mode 1
+tap HOME
+expect groove_mode 0

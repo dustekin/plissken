@@ -31,6 +31,7 @@
 #define SEQUENCE_DRUM_LEVEL 0.42f
 #define SEQUENCE_MAX_TEMPO 140u
 #define SEQUENCE_PLAY_RESET_MS 500u
+#define PERFORMANCE_MODE_HOLD_MS 2000u
 #define GROOVE_VOICES 4u
 #define GROOVE_VISUAL_EVENTS 24u
 #define SEQUENCE_USER_SLOTS 16u
@@ -399,6 +400,9 @@ static int8_t live_key_voice[LIVE_KEY_SLOTS];
 static uint8_t live_key_instrument[LIVE_KEY_SLOTS];
 static uint8_t live_key_chord_voice[LIVE_KEY_SLOTS];
 static uint8_t selected_instrument;
+static volatile uint8_t performance_mode;
+static volatile uint8_t performance_render_instrument;
+static uint32_t performance_cpu_peak, performance_xruns_start;
 static volatile uint8_t piano_sampled = 1u;
 static uint8_t chord_voice;
 static volatile uint8_t chord_layout;
@@ -464,6 +468,9 @@ static float last_live_increment;
 #endif
 static int32_t ui_tempo;
 static uint8_t ui_instrument;
+static uint8_t ui_performance_mode, ui_performance_lock;
+static uint32_t performance_lock_until;
+static uint32_t ui_performance_cpu_peak, ui_performance_xruns;
 static uint8_t ui_chord_voice;
 static int8_t ui_octave;
 static uint32_t ui_hits[TRACKS];
@@ -2321,7 +2328,7 @@ static uint8_t groove_random_variation(void)
 static void groove_style_changed(void)
 {
     requested_tempo = groove_style == GROOVE_ACTION ? 132 : 92;
-    groove_intensity = 2u;
+    groove_intensity = 1u;
     groove_random ^= plat_ms() * 2654435761u + noise_state + 0x9e3779b9u;
     if (!groove_random)
         groove_random = 0x9e3779b9u;
@@ -3107,6 +3114,8 @@ void app_boot(void)
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 {
     uint32_t i, j;
+    uint8_t performance = performance_mode;
+    uint8_t render_instrument = performance_render_instrument;
     uint8_t strings[2][4];
     uint8_t voice_settings[TRACKS][4];
     uint8_t cs80_settings[4];
@@ -3131,7 +3140,7 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
     piano_effects[2] = 0u;
     piano_effects[3] = voice_settings[1][3];
 
-    if (startup_requested) {
+    if (startup_requested && !performance) {
         startup_requested = 0u;
         startup_active = 1u;
         startup_event = 0u;
@@ -3191,11 +3200,11 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
         float chorus_l, chorus_r, chorus_mod;
         int32_t left, right;
         uint8_t voices_active = 0u;
-        if (groove_playing)
+        if (!performance && groove_playing)
             groove_audio_advance();
-        if (sequence_playing || sequence_stop_requested)
+        if (!performance && (sequence_playing || sequence_stop_requested))
             sequence_audio_advance();
-        if (startup_active) {
+        if (!performance && startup_active) {
             while (startup_event < STARTUP_EVENTS
                    && startup_sample >= startup_events[startup_event].offset) {
                 const startup_event_t *e = &startup_events[startup_event];
@@ -3216,7 +3225,7 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
             song_advance(2646000.0f / ((float)tempo * (float)SONG_PPQ));
         else
 #endif
-        if (playing || requested_seq) {
+        if (!performance && (playing || requested_seq)) {
             if ((float)samples_into_step >= samples_per_step) {
                 samples_into_step = 0u;
                 step = (step + 1u) & 15u;
@@ -3228,77 +3237,92 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
             samples_into_step++;
         }
 
-        for (j = 0; j < JUNO_VOICES; j++)
-            if (juno[j].active) {
-                juno_pwm_phase = fm_sinf(chorus_phase * 9.0f * FM_TWO_PI);
-                break;
+        if (!performance || render_instrument == 0u) {
+            for (j = 0; j < JUNO_VOICES; j++)
+                if (juno[j].active) {
+                    juno_pwm_phase = fm_sinf(chorus_phase * 9.0f * FM_TWO_PI);
+                    break;
+                }
+            if (j == JUNO_VOICES)
+                juno_pwm_phase = 0.0f;
+            for (j = 0; j < JUNO_VOICES; j++) {
+                if (juno[j].active)
+                    juno_mix += juno_voice(&juno[j], 0.624f, voice_settings[0]);
+                voices_active |= juno[j].active;
             }
-        if (j == JUNO_VOICES)
-            juno_pwm_phase = 0.0f;
-        for (j = 0; j < JUNO_VOICES; j++) {
-            if (juno[j].active)
-                juno_mix += juno_voice(&juno[j], 0.624f, voice_settings[0]);
-            voices_active |= juno[j].active;
+            juno_mix *= (solo_mask & 1u) ? 1.0f : 0.0f;
         }
-        juno_mix *= (solo_mask & 1u) ? 1.0f : 0.0f;
-        for (j = 0; j < PIANO_VOICES; j++) {
-            if (piano[j].active)
-                piano_mix += piano_voice(&piano[j], 0.3f, voice_settings[1]);
-            voices_active |= piano[j].active;
+        if (!performance || render_instrument == 1u) {
+            for (j = 0; j < PIANO_VOICES; j++) {
+                if (piano[j].active)
+                    piano_mix += piano_voice(&piano[j], 0.3f, voice_settings[1]);
+                voices_active |= piano[j].active;
+            }
+            if (solo_mask & 2u) {
+                mix += string_effects(2u, piano_mix, piano_effects, 1);
+                voices_active |= string_fx[2].tail != 0u;
+            } else {
+                string_fx[2].tail = string_fx[2].mod_age = string_fx[2].delay_age = 0u;
+            }
         }
-        if (solo_mask & 2u) {
-            mix += string_effects(2u, piano_mix, piano_effects, 1);
-            voices_active |= string_fx[2].tail != 0u;
-        } else {
-            string_fx[2].tail = string_fx[2].mod_age = string_fx[2].delay_age = 0u;
+        if (!performance || render_instrument == 2u) {
+            for (j = 0; j < PRO_ONE_VOICES; j++) {
+                if (pro_one[j].active)
+                    mix += pro_voice(&pro_one[j], 0.9f, voice_settings[2]) * ((solo_mask & 4u) ? 1.0f : 0.0f);
+                voices_active |= pro_one[j].active;
+            }
         }
-        for (j = 0; j < PRO_ONE_VOICES; j++) {
-            if (pro_one[j].active)
-                mix += pro_voice(&pro_one[j], 0.9f, voice_settings[2]) * ((solo_mask & 4u) ? 1.0f : 0.0f);
-            voices_active |= pro_one[j].active;
+        if (!performance || render_instrument == 3u) {
+            for (j = 0; j < GUITAR_VOICES; j++) {
+                if (guitar[j].active)
+                    guitar_mix += guitar_voice(&guitar[j], 0.34f);
+                voices_active |= guitar[j].active;
+                if (guitar_sample_voices[j].data || guitar_sample_voices[j].adpcm_data)
+                    guitar_mix += sample_voice(&guitar_sample_voices[j], 0.7f);
+                voices_active |= guitar_sample_voices[j].data != 0 || guitar_sample_voices[j].adpcm_data != 0;
+            }
+            if (solo_mask & 8u) {
+                mix += string_effects(0u, guitar_mix, strings[0], 0);
+                voices_active |= string_fx[0].tail != 0u;
+            } else {
+                string_fx[0].tail = string_fx[0].mod_age = string_fx[0].delay_age = 0u;
+            }
         }
-        for (j = 0; j < GUITAR_VOICES; j++) {
-            if (guitar[j].active)
-                guitar_mix += guitar_voice(&guitar[j], 0.34f);
-            voices_active |= guitar[j].active;
-            if (guitar_sample_voices[j].data || guitar_sample_voices[j].adpcm_data)
-                guitar_mix += sample_voice(&guitar_sample_voices[j], 0.7f);
-            voices_active |= guitar_sample_voices[j].data != 0 || guitar_sample_voices[j].adpcm_data != 0;
+        if (!performance || render_instrument == 4u) {
+            for (j = 0; j < MONO_VOICES; j++) {
+                if (bass[j].active)
+                    bass_mix += bass_voice(&bass[j], 0.7f);
+                voices_active |= bass[j].active;
+                if (bass_sample_voices[j].data || bass_sample_voices[j].adpcm_data)
+                    bass_mix += sample_voice(&bass_sample_voices[j], 0.7f);
+                voices_active |= bass_sample_voices[j].data != 0 || bass_sample_voices[j].adpcm_data != 0;
+            }
+            if (solo_mask & 16u) {
+                mix += string_effects(1u, bass_mix, strings[1], 0);
+                voices_active |= string_fx[1].tail != 0u;
+            } else {
+                string_fx[1].tail = string_fx[1].mod_age = string_fx[1].delay_age = 0u;
+            }
         }
-        for (j = 0; j < MONO_VOICES; j++) {
-            if (bass[j].active)
-                bass_mix += bass_voice(&bass[j], 0.7f);
-            voices_active |= bass[j].active;
-            if (bass_sample_voices[j].data || bass_sample_voices[j].adpcm_data)
-                bass_mix += sample_voice(&bass_sample_voices[j], 0.7f);
-            voices_active |= bass_sample_voices[j].data != 0 || bass_sample_voices[j].adpcm_data != 0;
+        if (!performance || render_instrument == 6u) {
+            for (j = 0; j < CS50_VOICES; j++) {
+                if (cs50[j].active)
+                    cs_mix += cs50_voice(&cs50[j], 0.3f, voice_settings[6]);
+                voices_active |= cs50[j].active;
+            }
+            for (j = 0; j < CS80_VOICES; j++) {
+                if (cs80[j].active)
+                    cs_mix += cs80_voice(&cs80[j], 0.3f, cs80_settings);
+                voices_active |= cs80[j].active;
+            }
+            cs_mix *= (solo_mask & 64u) ? 1.0f : 0.0f;
+            mix += cs_mix;
         }
-        if (solo_mask & 8u) {
-            mix += string_effects(0u, guitar_mix, strings[0], 0);
-            voices_active |= string_fx[0].tail != 0u;
-        } else {
-            string_fx[0].tail = string_fx[0].mod_age = string_fx[0].delay_age = 0u;
-        }
-        if (solo_mask & 16u) {
-            mix += string_effects(1u, bass_mix, strings[1], 0);
-            voices_active |= string_fx[1].tail != 0u;
-        } else {
-            string_fx[1].tail = string_fx[1].mod_age = string_fx[1].delay_age = 0u;
-        }
-        for (j = 0; j < CS50_VOICES; j++) {
-            if (cs50[j].active)
-                cs_mix += cs50_voice(&cs50[j], 0.3f, voice_settings[6]);
-            voices_active |= cs50[j].active;
-        }
-        for (j = 0; j < CS80_VOICES; j++) {
-            if (cs80[j].active)
-                cs_mix += cs80_voice(&cs80[j], 0.3f, cs80_settings);
-            voices_active |= cs80[j].active;
-        }
-        cs_mix *= (solo_mask & 64u) ? 1.0f : 0.0f;
-        mix += cs_mix;
 
-        if (solo_mask & 32u) {
+        if (performance && render_instrument != 5u) {
+            drum_effect_tail = 0u;
+            drum_chorus_age = drum_reverb_age = 0u;
+        } else if (solo_mask & 32u) {
             float drums = 0.0f;
             for (j = 0; j < ROSSFLM1_SAMPLE_COUNT; j++) {
                 drums += sample_voice(&drum_samples[j], drum_sample_levels[j]);
@@ -3447,6 +3471,11 @@ void app_ui_init(void)
     ui_knob_image_frame = 0u;
     ui_knob_image_color = 0u;
     selected_instrument = 1u;
+    performance_mode = 0u;
+    performance_render_instrument = 1u;
+    performance_cpu_peak = performance_xruns_start = 0u;
+    ui_performance_mode = 0u;
+    ui_performance_cpu_peak = ui_performance_xruns = 0u;
     chord_voice = 0u;
     chord_layout = 0u;
     ui_chord_layout = 0u;
@@ -4022,9 +4051,34 @@ static void all_notes_off(void)
     all_notes_off_requested = 1u;
 }
 
+static void performance_mode_set(uint8_t enabled)
+{
+    if (enabled) {
+        requested_play = 0u;
+        requested_seq = 0u;
+        requested_escape_play = 0u;
+        sequence_playing = 0u;
+        sequence_stop_requested = 0u;
+        sequence_audio_started = 0u;
+        startup_requested = 0u;
+        startup_active = 0u;
+        phrase_remove_confirm = phrase_remove_resume = 0u;
+        all_notes_off();
+        performance_render_instrument = selected_instrument == 7u
+            ? chord_instruments[chord_voice] : selected_instrument;
+        performance_cpu_peak = 0u;
+        performance_xruns_start = plat_xruns();
+        performance_mode = 1u;
+    } else {
+        performance_mode = 0u;
+    }
+    ui_drawn = 0u;
+}
+
 static void groove_enter(void)
 {
     uint32_t lock = plat_lock();
+    performance_mode = 0u;
     groove_saved_tempo = requested_tempo;
     if (selected_instrument == 5u)
         selected_instrument = 0u;
@@ -4504,6 +4558,7 @@ static void sequence_start(uint8_t from_playback)
 
 static void sequence_enter(void)
 {
+    performance_mode = 0u;
     if (!sequence_tempo_initialized) {
         sequence.header.tempo = (uint8_t)requested_tempo;
         sequence_tempo_initialized = 1u;
@@ -4531,6 +4586,7 @@ static void sequence_to_main(void)
 
 static void sequence_open_playback(void)
 {
+    performance_mode = 0u;
     all_notes_off();
     sequence_scan_slots();
     sequence_warning = 0u;
@@ -4878,7 +4934,7 @@ static void sequence_help_toggle(void)
 static uint8_t sequence_help_page_count(void)
 {
     return sequence_help_return_screen == SCREEN_SEQUENCE ? 9u
-        : sequence_help_return_screen == SCREEN_PLAYBACK ? 2u : 6u;
+        : sequence_help_return_screen == SCREEN_PLAYBACK ? 2u : 7u;
 }
 
 static void sequence_show_notice(uint8_t notice)
@@ -5926,9 +5982,16 @@ void app_input_only(void)
         || instrument_delta || algorithm_delta || preset_delta || delta || k2 || k3 || boost_delta)) {
         edit_main_used = 1u;
     }
+    if (edit_main_pending && !edit_main_used && (buttons & (1u << B_EDIT))
+        && (uint32_t)(plat_ms() - edit_main_started) >= PERFORMANCE_MODE_HOLD_MS) {
+        edit_main_pending = 0u;
+        edit_main_used = 1u;
+        performance_mode_set((uint8_t)!performance_mode);
+    }
     if (edit_main_pending && !(buttons & (1u << B_EDIT))) {
         edit_main_pending = 0u;
-        if (!edit_main_used && (uint32_t)(plat_ms() - edit_main_started) < LAYER_HOLD_MS) {
+        if (!edit_main_used
+            && (uint32_t)(plat_ms() - edit_main_started) < LAYER_HOLD_MS) {
             groove_enter();
             previous_keys = keys;
             previous_buttons = buttons;
@@ -6036,7 +6099,7 @@ void app_input_only(void)
         return;
     }
     portrait_master_last = master_position;
-    if (pressed & (1u << B_SEL))
+    if ((pressed & (1u << B_SEL)) && !(performance_mode && selected_instrument == 7u))
         cycle_variant();
     if (pressed & (1u << B_ENV))
         backing_mute ^= MUTE_CHORDS;
@@ -6052,7 +6115,7 @@ void app_input_only(void)
         }
     }
     arp_update();
-    if (pressed & (1u << B_REC)) {
+    if (!performance_mode && (pressed & (1u << B_REC))) {
         if (edit_held) {
             phrase_button(1);
         } else {
@@ -6060,7 +6123,7 @@ void app_input_only(void)
             rec_started = plat_ms();
         }
     }
-    if (rec_pending && (buttons & (1u << B_REC))
+    if (!performance_mode && rec_pending && (buttons & (1u << B_REC))
         && plat_ms() - rec_started >= LAYER_HOLD_MS
         && (phrase_state == PHRASE_PLAY || phrase_state == PHRASE_OVERDUB)) {
         if (phrase_state == PHRASE_PLAY) {
@@ -6076,11 +6139,12 @@ void app_input_only(void)
             phrase_finish_overdub();
         }
         rec_pending = 0u;
-    } else if (rec_pending && !(buttons & (1u << B_REC))) {
+    } else if (!performance_mode && rec_pending && !(buttons & (1u << B_REC))) {
         rec_pending = 0u;
         phrase_button(0);
     }
-    phrase_update();
+    if (!performance_mode)
+        phrase_update();
     portrait_master_accumulator += master_delta;
     while (portrait_master_accumulator >= 32) {
         record_portrait_turn(1);
@@ -6103,7 +6167,12 @@ void app_input_only(void)
         requested_tempo = tempo;
         settings.tempo = (uint8_t)tempo;
     }
-    if (instrument_delta) {
+    if (performance_mode && (instrument_delta || algorithm_delta || preset_delta)) {
+        performance_lock_until = plat_ms() + 2000u;
+        algorithm_delta = preset_delta = 0;
+        ui_drawn = 0u;
+    }
+    if (instrument_delta && !performance_mode) {
         int32_t instrument = ((int32_t)selected_instrument + instrument_delta) % (int32_t)INSTRUMENTS;
         if (instrument < 0)
             instrument += (int32_t)INSTRUMENTS;
@@ -6134,10 +6203,12 @@ void app_input_only(void)
         else if (selected_instrument == 6u && d)
             set_cs80_preset((int32_t)cs80_preset + d);
         else if (selected_instrument == 7u) {
-            int32_t voice = ((int32_t)chord_voice + d) % 5;
-            if (voice < 0)
-                voice += 5;
-            chord_voice = (uint8_t)voice;
+            if (!performance_mode) {
+                int32_t voice = ((int32_t)chord_voice + d) % 5;
+                if (voice < 0)
+                    voice += 5;
+                chord_voice = (uint8_t)voice;
+            }
             chord_layout = (uint8_t)clamp((int32_t)chord_layout + algorithm_delta, 0, 1);
         }
     }
@@ -6665,13 +6736,14 @@ static void sequence_draw_info(void)
 
 static void sequence_draw_help(void)
 {
-    static const char *const main_lines[6][4] = {
+    static const char *const main_lines[7][4] = {
         {"VERSION " APP_VERSION, "SELECT: SOUND", "KEYS: PLAY NOTES", "OCT: SHIFT PITCH"},
         {"SEL: SOUND VARIANT", "K1-K4: SOUND FX", "ENV: MUTE CHORDS", "LFO: MUTE BASS"},
         {"ARP: ARPEGGIATOR", "EDIT+K1: TEMPO", "SAVE: STORE TEMPO", "PLAY OPENS PLAYBACK"},
-        {"SEQ OPENS SEQUENCER", "TAP EDIT: GROOVEBOX", "HOME / EDIT: EXIT", "KEYS: LIVE LEAD"},
+        {"SEQ OPENS SEQUENCER", "TAP EDIT: GROOVEBOX", "HOME: ALL NOTES OFF", "KEYS: LIVE LEAD"},
         {"REC: RECORD / PAUSE", "SELECT: LAYER", "LOOP: 16 SECONDS", "4 SOUNDS MAX"},
-        {"EDIT+SEL: REMOVE", "SEL YES / HOME NO", "EDIT+REC: CLEAR", "EDIT+SAVE: SONG"}
+        {"EDIT+SEL: REMOVE", "SEL YES / HOME NO", "EDIT+REC: CLEAR", "EDIT+SAVE: SONG"},
+        {"HOLD EDIT 2S: PERF", "SELECT: LOCKED", "CPU / XRUN: PEAK", "HOLD EDIT: EXIT"}
     };
     static const char *const playback_lines[2][4] = {
         {"PRESET: PICK SONG", "PLAY: START / STOP", "REC: DELETE SONG", "EDIT: GROOVEBOX"},
@@ -6688,7 +6760,7 @@ static void sequence_draw_help(void)
         {"JUNO", "PIANO", "PRO-1", "GUITAR"},
         {"BASS", "LM-1", "CS-50 / CS-80", "CHORD"}
     };
-    char main_title[] = "MAIN HELP 1/6";
+    char main_title[] = "MAIN HELP 1/7";
     char playback_title[] = "PLAYBACK HELP 1/2";
     char sequence_title[] = "SEQUENCER HELP 1/9";
     const char *const (*lines)[4];
@@ -7032,13 +7104,25 @@ void app_frame(void)
     static uint8_t ui_phrase_timer, ui_phrase_layer, ui_phrase_overlay;
     uint32_t i;
     uint32_t now;
+    uint32_t performance_cpu = performance_cpu_peak;
+    uint32_t performance_xruns = 0u;
+    uint8_t performance_lock = 0u;
     char tempo_text[8], octave_text[] = "OCT +0";
+    char performance_text[] = "CPU 000% XRUN 000";
     int32_t tempo;
     uint8_t playing;
     uint8_t phrase_timer = 0u, phrase_color = 0u, phrase_overlay = 0u;
     int redraw, drum_label_changed = 0;
 
     app_input_only();
+    if (performance_mode) {
+        uint32_t cpu = plat_cpu_pct();
+        if (cpu > performance_cpu_peak)
+            performance_cpu_peak = cpu;
+        performance_cpu = performance_cpu_peak;
+        performance_xruns = plat_xruns() - performance_xruns_start;
+        performance_lock = (int32_t)(performance_lock_until - plat_ms()) > 0;
+    }
     if (sequence_audio_events && sequence_playing) {
         uint32_t cpu = plat_cpu_pct();
         if (cpu > sequence_escape_cpu_peak)
@@ -7193,6 +7277,9 @@ void app_frame(void)
         || portrait_color_visible != ui_portrait_color_visible
         || knob_image_visible != ui_knob_image_visible
         || knob_image_frame != ui_knob_image_frame || knob_image_color != ui_knob_image_color
+        || performance_mode != ui_performance_mode || performance_lock != ui_performance_lock
+        || (performance_mode && (performance_cpu != ui_performance_cpu_peak
+                                 || performance_xruns != ui_performance_xruns))
         || selected_instrument != ui_instrument || chord_voice != ui_chord_voice
                 || chord_layout != ui_chord_layout || cs80_preset != ui_cs80_preset
                 || (uint8_t)(phrase_state | (phrase_count ? 4u : 0u)
@@ -7233,7 +7320,9 @@ void app_frame(void)
 #endif
         draw_text(172, 12, "BPM", C_GRAY);
         draw_text(202, 12, tempo_text, C_HI);
-        draw_text(12, 38, playing ? "PLAYING  7 PARTS" : "STOPPED  7 PARTS", playing ? C_HI : C_GRAY);
+        draw_text(12, 38, performance_mode ? "PERFORMANCE MODE"
+                  : playing ? "PLAYING  7 PARTS" : "STOPPED  7 PARTS",
+                  performance_mode || playing ? C_HI : C_GRAY);
         if (phrase_timer)
             draw_phrase_timer(phrase_timer, knob_colors[phrase_color]);
         else
@@ -7268,6 +7357,16 @@ void app_frame(void)
                     : phrase_warning_message == 2u ? "Too many notes"
                     : "Delete a song", orange);
         }
+        if (performance_lock) {
+            const uint16_t orange = RGB(255, 150, 20);
+            cv_rect(4, 94, 232, 48, RGB(70, 22, 0));
+            cv_line(4, 94, 235, 94, orange);
+            cv_line(4, 141, 235, 141, orange);
+            cv_line(4, 94, 4, 141, orange);
+            cv_line(235, 94, 235, 141, orange);
+            cv_text(14, 96, &FONT_M, "Instrument locked,", C_WHITE);
+            cv_text(14, 118, &FONT_M, "exit P-Mode, Plissken", orange);
+        }
         cv_blit(0, 0);
         cv_begin(240, 96, C_BLACK);
         for (i = 4u; i < TRACKS; i++) {
@@ -7294,7 +7393,20 @@ void app_frame(void)
             octave_text[5] = (char)('0' + (octave < 0 ? -octave : octave));
             draw_text(158, 63, octave_text, C_HI);
         }
-        draw_text(12, 78, plat_audio_status() ? "AUDIO INIT FAILED" :
+        if (performance_mode) {
+            if (performance_cpu > 999u)
+                performance_cpu = 999u;
+            if (performance_xruns > 999u)
+                performance_xruns = 999u;
+            performance_text[4] = (char)('0' + performance_cpu / 100u);
+            performance_text[5] = (char)('0' + (performance_cpu / 10u) % 10u);
+            performance_text[6] = (char)('0' + performance_cpu % 10u);
+            performance_text[14] = (char)('0' + performance_xruns / 100u);
+            performance_text[15] = (char)('0' + (performance_xruns / 10u) % 10u);
+            performance_text[16] = (char)('0' + performance_xruns % 10u);
+        }
+        draw_text(12, 78, performance_mode ? performance_text
+                  : plat_audio_status() ? "AUDIO INIT FAILED" :
                   ui_drum_sample_visible ? drum_sample_labels[ui_drum_sample] :
                   save_failed ? "SAVE FAILED" :
                   selected_instrument == 1u
@@ -7303,7 +7415,7 @@ void app_frame(void)
                   selected_instrument == 4u ? bass_mode_labels[bass_mode_index()] :
                   selected_instrument == 6u ? "PRESET: PATCH" :
                   selected_instrument == 7u ? (chord_layout ? "ALGO: SPLIT" : "ALGO: 1 KEY") : "EDIT+K1: BPM  SAVE: STORE",
-                  plat_audio_status() || save_failed ? C_HI : C_GRAY);
+                  performance_mode || plat_audio_status() || save_failed ? C_HI : C_GRAY);
         if (phrase_state != PHRASE_IDLE)
             draw_text(204, 63, phrase_full ? "FULL"
                       : phrase_state == PHRASE_REC ? "REC"
@@ -7312,7 +7424,7 @@ void app_frame(void)
                       ? RGB(255, 90, 90) : C_HI);
         else if (phrase_count)
             draw_text(204, 63, "PHR", C_GRAY);
-        draw_text(178, 82, "GLO: HELP", C_HI);
+        draw_text(178, 82, performance_mode ? "EDIT: EXIT" : "GLO: HELP", C_HI);
         cv_blit(0, 144);
         ui_tempo = tempo;
         ui_phrase_state = (uint8_t)(phrase_state | (phrase_count ? 4u : 0u)
@@ -7344,6 +7456,10 @@ void app_frame(void)
         ui_playing = playing;
         ui_seq = requested_seq;
         ui_save_failed = save_failed;
+        ui_performance_mode = performance_mode;
+        ui_performance_lock = performance_lock;
+        ui_performance_cpu_peak = performance_cpu;
+        ui_performance_xruns = performance_mode ? performance_xruns : 0u;
         ui_knob_image_visible = knob_image_visible;
         ui_knob_image_frame = knob_image_frame;
         ui_knob_image_color = knob_image_color;
@@ -7358,7 +7474,8 @@ void app_frame(void)
                 | ((backing_mute & MUTE_BASS) ? (1u << B_LFO) : 0u)
                 | ((backing_mute & MUTE_DRUMS) ? (1u << B_GLO) : 0u)
                 | (arp_on ? (1u << B_ARP) : 0u)
-                | ((requested_escape_play || requested_seq) ? (1u << B_SEQ) : 0u),
+                | ((requested_escape_play || requested_seq) ? (1u << B_SEQ) : 0u)
+                | (performance_mode ? (1u << B_EDIT) : 0u),
                 previous_keys, 0u, 0u, 1);
 }
 
@@ -7679,6 +7796,18 @@ int app_expect(const char *what, int *got)
     }
     if (text_is(what, "playing")) {
         *got = requested_play;
+        return 1;
+    }
+    if (text_is(what, "performance_lock")) {
+        *got = (int32_t)(performance_lock_until - plat_ms()) > 0;
+        return 1;
+    }
+    if (text_is(what, "performance_mode")) {
+        *got = performance_mode;
+        return 1;
+    }
+    if (text_is(what, "performance_instrument")) {
+        *got = performance_render_instrument;
         return 1;
     }
     if (text_is(what, "escape_mode")) {

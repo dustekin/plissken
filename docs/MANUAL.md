@@ -18,6 +18,7 @@ piano chords and notes, a Pro One-style line, simple guitar power chords, electr
 | PRESET / ALGO knobs | Switch instrument variants: bass, guitar modes, CS-50/CS-80 patches, piano engine (ALGO), and CHORD voice/layout |
 | SEQ | Open the visual sequencer editor |
 | EDIT (tap) | Enter Groovebox; exit again with EDIT or HOME |
+| EDIT (hold about 2 seconds) | Toggle Performance Mode; the short tap remains Groovebox |
 | FX / SEL | FX cycles the selected sound's effect setting; SEL steps through guitar modes, bass, CS-80 and CHORD variants |
 | REC | Tap to start or pause recording while looping; EDIT + REC clears the phrase |
 | OCT− / OCT+ | Shift the selected pitched keyboard sound down or up an octave, within −2 to +2 |
@@ -33,6 +34,13 @@ piano chords and notes, a Pro One-style line, simple guitar power chords, electr
 
 The CS-80-inspired patches use velocity-sensitive brightness and a gradual filter decay. CS-50 modulation bends
 both oscillators together. These remain simplified sounds, not full Yamaha CS-50 or CS-80 emulations.
+
+## Performance Mode
+
+Hold EDIT for about two seconds on the main screen to enter or exit Performance Mode. Entering stops background and
+phrase playback and releases existing notes, while retaining the phrase data. The selected instrument is isolated
+in the render path and cannot be changed until you exit; turning SELECT, PRESET or ALGO flashes "Instrument locked, exit P-Mode, Plissken" instead. The main screen shows peak CPU load and XRUNs since entry;
+these are diagnostics, not a guarantee of timing safety. Stopped playback does not resume when you exit.
 
 ## Live phrase recorder
 

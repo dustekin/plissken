@@ -15,6 +15,7 @@ spin SELECT 1
 spin SELECT 1
 spin SELECT 1
 spin SELECT 1
+spin SELECT 1
 expect seq_help_page 0
 tap GLO
 expect main_help 0

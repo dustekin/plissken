@@ -5,9 +5,41 @@ Add an entry here whenever a new build is saved.
 For every future session handoff, remind the next session to save test packages in this `builds` folder with the
 next available number, check before copying to avoid overwriting, and update these notes.
 
+At the end of every session in which commits were made, ask the user whether to publish a release (tag and push).
+
 ## Release v0.34
 - `build/plissken-0.34.fwsc` was built from build 061's source and is byte-identical to it (SHA-256
   `E4B7674C1B9EE454780614D0F44837256F0907F903D3C96CDBEAE328ACC77471`). All 77 host scenarios passed.
+
+## Release v0.35
+- `build/plissken-0.35.fwsc` was built from build 065's source (SHA-256 `CA0E94962ACC139878CF601E83764A915BD1177FD3B1708F047AB46A468CFC0E`; it differs from 065 only by the embedded version). All 78 host scenarios passed.
+
+## 065
+- Groovebox default energy is now 2 boxes (was 3) on entry and on every style change. At this level the piano answer part is silent until ALGO/K4 raises energy. Build ID 401D3969, SHA-256 `18262ECE2231C8FC59C513DB15C0D10546A10423B5D575578C4B2DB643AB1A01`. All 78 host scenarios pass. Not yet hardware-tested.
+
+## 064
+- Local `0.34-test064` restores the larger text on the Performance Mode lock warning and drops the exclamation mark:
+  "INSTRUMENT LOCKED, / EXIT P-MODE, PLISSKEN". Otherwise identical to 063. Not hardware-tested.
+- All 78 host scenarios passed and the FM-1 target build succeeded. Package 614,938 B; identity `FM-1_1981003400`;
+  build ID `7CDB9E7C`; package SHA-256 `DC53375BF2C5439A0D4040368B810ABB157E0ABED8CB992B3699C2E001804781`.
+
+## 063
+- Local `0.34-test063` flashes "Instrument locked, exit P-Mode, Plissken!" for two seconds when SELECT, PRESET or
+  ALGO is turned in Performance Mode; PRESET and ALGO no longer change the locked instrument's variant.
+  Hardware-tested by the user: Performance Mode and the lock warning work.
+- All 78 host scenarios passed and the FM-1 target build succeeded.
+- Device image 483,376 B; RAM .data+.bss 68,308 / 98,304 B; pool 216,676 / 344,064 B; package 614,938 B;
+  identity `FM-1_1981003400`; build ID `94CCD179`; package SHA-256
+  `C72C8EB372BCEF6219F43AF450E0FCA6B7905030EFD31115B65ECE27E60D5000`.
+
+## 062
+- Local `0.34-test062` adds Performance Mode: hold EDIT for two seconds on the main screen to toggle it (a short tap
+  still enters Groovebox). Entering stops audio, sequencer, phrase and startup playback, isolates the selected
+  sound's renderer, locks sound selection, and shows peak CPU and XRUN on the main screen. Not hardware-tested.
+- All 78 host scenarios passed and the FM-1 target build succeeded.
+- Device image 483,328 B; RAM .data+.bss 68,292 / 98,304 B; pool 216,676 / 344,064 B; package 614,938 B;
+  identity `FM-1_1981003400`; build ID `DD725834`; package SHA-256
+  `235B7406416973C119D2752C0BD35569DDF44A55F60C10BFBA3D8CFBDAD044AB`.
 
 ## 061
 - Local `0.34-test061` changes REC to continuous recording into the selected instrument's layer, with a fixed
