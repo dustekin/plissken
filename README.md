@@ -157,7 +157,7 @@ documented changes.
 
 | Version | Documented changes |
 | --- | --- |
-| **v0.35** | Performance Mode (hold EDIT for two seconds on the main screen) with an instrument-locked warning, a lower default Groovebox energy (2 boxes), and video tutorials. Source identical to build 065; builds 063 (Performance Mode and lock warning) passed hardware testing, but 064, 065 and the versioned package have not been separately hardware-tested. |
+| **v0.35** | Performance Mode (hold EDIT for two seconds on the main screen) with an instrument-locked warning, a lower default Groovebox energy (2 boxes), and video tutorials. Source identical to hardware-tested build 065; the versioned package has not been separately hardware-tested. |
 | **v0.34** | Per-note sequencer instrument switching, experimental Groovebox mode (EDIT on the Playback screen), a startup firmware warning, instrument-coloured Playback waterfall with larger-text song list, improved CS synths, and continuous multi-instrument phrase recording on the main screen (fixed 16-second loop, up to four layers). Identical to hardware-tested build 061; the versioned package has not been separately hardware-tested. |
 | **v0.32** | Dense sequencer editing with five-voice stealing, bar navigation and copy/paste, improved save and Playback controls, a shorter factory Escape opening, and saved-song safety fixes. Based on hardware-tested build 044; the versioned package has not been separately hardware-tested. |
 | **v0.31** | Lighter Escape Playback, five-voice Halloween and The FMog Playback, trimmed empty factory-song openings, and optimized JUNO/PRO rendering. The user reports the versioned package passed hardware testing. |
