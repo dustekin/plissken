@@ -435,6 +435,10 @@ terms; see [CREDITS.md](CREDITS.md) and [base/LICENSING.md](base/LICENSING.md).
 - Explore importing and exporting user-created songs to phones or computers, plus a buildable Windows/Linux player
   using the firmware's instruments. Investigate desktop conversion to MIDI or an FL Studio-readable DAW project.
 - Optimize CPU, RAM, flash use, and voice allocation before adding more demanding features.
+- Experiment with dynamic multi-voicing: when a song, Groovebox or the sequencer uses only a few instruments, give the
+  playing parts extra voices (detuned unison or layered samples) from the shared voice pool, releasing them as more
+  parts join until the voice limit. Start with JUNO and PRO-1 in Playback, keep drums single-voice, avoid audible
+  jumps when voices change, and gate it on a CPU/XRUN check on an FM-1.
 - Consider additional preloaded songs and original graphics. Keep local reference MIDI files out of the repository
   and verify permissions for any new samples, music, or artwork.
 
