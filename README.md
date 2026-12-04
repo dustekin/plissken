@@ -2,6 +2,10 @@
 
 **HUMAN CONTENT**
 
+Tutorial on functionality: https://youtu.be/Mfd5pIJOsy8?is=6SPneodNCXB_AcxC
+
+This isnt a groovebox to play in rhe background. You can however make an 80s soundtrack in the car, train and plane. 
+
 WARNING - One user has reported bricking after installing but they didn't use a hootloader. I highly recommend you don't use browser installers for firmware, they seem to cause problems! I have hardware tested Plissken multiple times, including here https://youtube.com/shorts/GOW90MxLPbM?feature=share. Please always use a bootloader!
 
 Here is a guide to FM-Flasher bootloader https://youtu.be/6htjeFKx5Wo?is=Yi9R9PAuOM8itAnM
